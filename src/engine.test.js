@@ -30,6 +30,8 @@ const T = [
   ['Eel', { ingredients_text: 'Anguille fumée 95%, sel' }, {}, 'ok', 'no', ['fish-nonkosher']],
   ['Champagne sauce', { ingredients_text: 'Crème, champagne 5%, beurre' }, {}, 'no', 'doubt', ['alcohol', 'grape-alc']],
   ['Saucisson', { ingredients_text: 'Saucisson sec, sel' }, {}, 'doubt', 'doubt', ['pork-likely']],
+  ['Real bread, spaced E471 name', { ingredients_text: "Farine complète de blé 63%, eau, huile de colza, sucre, levure, gluten de blé, sel, émulsifiant: mono - et diglycérides d'acides gras, conservateur: propionate de calcium. Traces éventuelles de soja." }, {}, 'doubt', 'doubt', ['emulsifiers']],
+  ['Real bread via OFF data', { ingredients_text: "Farine complète de blé 63%, eau, huile de colza, sucre, levure, gluten de blé, sel, farine de blé 0,6%, émulsifiant: mono - et diglycérides d'acides gras, conservateur: propionate de calcium, agent de traitement de la farine: acide ascorbique. Traces éventuelles de soja.", additives_tags: ['en:e282', 'en:e300', 'en:e471'], labels_tags: ['en:no-palm-oil'] }, {}, 'doubt', 'doubt', ['emulsifiers']],
   ['No ingredients', { product_name: 'Mystery' }, {}, 'unknown', 'unknown', []],
   ['French reasons', { ingredients_text: 'Gélatine de porc' }, { lang: 'fr' }, 'no', 'no', ['pork']]
 ];

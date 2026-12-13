@@ -95,7 +95,7 @@
       h: [OK, DOUBT], k: [OK, DOUBT], en: 'Whey — by-product of cheese making', fr: 'Lactosérum — issu de la fabrication du fromage' },
 
     // ——— Additives that can be animal-derived ———
-    { id: 'emulsifiers', veg: true, re: /\b(e ?47[0-57-9][a-f]?|e ?48[1-3]|e ?49[1-5]|e ?43[0-6]|mono- ?(et|and) diglycerides?|monoglycerides|diglycerides|esters? (lactiques|citriques|acetiques) des mono|stearoyl|polysorbates?|sorbitan)\b/,
+    { id: 'emulsifiers', veg: true, re: /\b(e ?47[0-57-9][a-f]?|e ?48[1-3]|e ?49[1-5]|e ?43[0-6]|mono ?- ?(et|and) ?diglycerides?|monoglycerides|diglycerides|esters? (lactiques|citriques|acetiques) des mono|stearoyl|polysorbates?|sorbitan)\b/,
       h: [DOUBT, DOUBT], k: [DOUBT, DOUBT], en: 'Emulsifier that can come from animal fat', fr: 'Émulsifiant pouvant provenir de graisse animale' },
     { id: 'glycerol', veg: true, re: /\b(e ?422|glycerol|glycerine?|glycerin)\b/,
       h: [DOUBT, DOUBT], k: [DOUBT, DOUBT], en: 'Glycerol (E422) — can be animal-derived', fr: "Glycérol (E422) — peut être d'origine animale" },
