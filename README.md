@@ -68,6 +68,10 @@ Verdicts are guidance from ingredient lists, not religious rulings or certificat
 
 Copy the `en` block in `src/i18n.js`, translate it, add the code to `LANGS` (with `rtl: true` for right-to-left scripts), and run `npm test` — it fails until every text is translated.
 
+## My rules (v1.4)
+
+Premium users tap **+ Add rule**, search, and pick from 33 ingredients (the 14 EU allergens plus foods like onion, garlic, palm oil, sweeteners, caffeine) or type their own. Matches show as *Contains* or *May contain* above the halal/kosher verdicts. Debated halal/kosher ingredients (E471, gelatine, alcohol flavourings…) can be added the same way and set to Allow or Avoid. Catalogue: `src/personal.js`, tests: `src/personal.test.mjs`.
+
 ## Money: ads + Halko Premium (v1.3)
 
 **Free version:** every feature that existed before, unlimited, with ads — a banner at the bottom of home, result and history, and a full-screen ad at most once every 5 scans, shown only when leaving a result (never between scan and verdict). Ads are **non-personalised only** (halal/kosher use can reveal religion, a protected category under GDPR).

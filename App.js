@@ -13,6 +13,7 @@ import { getProduct, getAlternatives, countryTag } from './src/api';
 import { CONFIG } from './src/config';
 import { initAds, AdBanner, showInterstitial, registerInterstitialPreview, canShowPrivacyOptions, showPrivacyOptions, initPurchases, getPlans, buy, restore, TEST_MODE } from './src/monetization';
 import { OCR_AVAILABLE, photoToText } from './src/ocr';
+import { CATALOG, itemName, checkAvoid } from './src/personal';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -64,7 +65,7 @@ const isLocal = p => /^(typed|demo)/.test((p && p.code) || '');
 // keep only what is needed to re-check a product offline
 const snapshot = p => {
   const keep = {};
-  for (const [k, v] of Object.entries(p)) if (/^(code|brands|product_name.*|ingredients_text.*|ingredients_tags|traces_tags|additives_tags|labels_tags|categories_tags|image_front_small_url|manufacturing_places.*|emb_codes_tags)$/.test(k) && v) keep[k] = v;
+  for (const [k, v] of Object.entries(p)) if (/^(code|brands|product_name.*|ingredients_text.*|ingredients_tags|traces_tags|allergens_tags|additives_tags|labels_tags|categories_tags|image_front_small_url|manufacturing_places.*|emb_codes_tags)$/.test(k) && v) keep[k] = v;
   return keep;
 };
 function analyze(p, strict, lang, overrides) {
@@ -121,6 +122,7 @@ function Main() {
   const [saved, setSaved] = useState([]);
   const [list, setList] = useState([]);
   const [rules, setRules] = useState({});
+  const [avoid, setAvoid] = useState([]);
   const [theme, setTheme] = useState('teal');
   const [premium, setPremium] = useState(false);
   const [scans, setScans] = useState(0);
@@ -139,6 +141,7 @@ function Main() {
   const brand = THEME_COLORS[premium ? theme : 'teal'] || THEME_COLORS.teal;
   const s = useMemo(() => makeStyles(C, rtl, !!fontsLoaded, brand), [C, rtl, fontsLoaded, brand]);
   const overrides = premium ? rules : undefined;
+  const avoidList = premium ? avoid : [];
 
   useEffect(() => {
     (async () => {
@@ -151,6 +154,7 @@ function Main() {
       setSaved(await store.get('hk-saved', []));
       setList(await store.get('hk-list', []));
       setRules(await store.get('hk-rules', {}));
+      setAvoid(await store.get('hk-avoid', []));
       setTheme(await store.get('hk-theme', 'teal'));
       setScans(await store.get('hk-scans', 0));
       setNudgeOff(await store.get('hk-nudge20', false));
@@ -195,6 +199,7 @@ function Main() {
   const changeStrict = v => { setStrict(v); store.set('hk-strict', v); };
   const changeTheme = v => { setTheme(v); store.set('hk-theme', v); };
   const changeRules = v => { setRules(v); store.set('hk-rules', v); };
+  const changeAvoid = v => { setAvoid(v); store.set('hk-avoid', v); };
   const changePremiumTest = v => { setPremium(v); store.set('hk-premium-test', v); };
 
   const saveHistory = useCallback(next => { store.set('hk-hist', next); return next; }, []);
@@ -256,7 +261,7 @@ function Main() {
   }, [ready, premium, saved.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!fontsDone || !ready) return null;
-  const ctx = { C, s, t, lang, rtl, brand, strict, overrides, premium, theme, rules, scans, nudgeOff, adNudge, saved, list,
+  const ctx = { C, s, t, lang, rtl, brand, strict, overrides, avoid, avoidList, changeAvoid, premium, theme, rules, scans, nudgeOff, adNudge, saved, list,
     changeLang, changeStrict, changeTheme, changeRules, changePremiumTest, setPremium, setNudgeOff, setAdNudge, flash,
     history, removeHistory, clearHistory, toggleSaved, setSaved, persistSaved, setList, persistList, addToList,
     lookup, show, msg, busy, go, setScreen, needPremium, leaveResult, product, returnTo };
@@ -325,11 +330,13 @@ function WebAdOverlay({ s, t, onClose }) {
     </View>
   );
 }
-function HistoryRow({ C, s, t, lang, strict, overrides, item, onOpen, onDelete, showTime }) {
+function HistoryRow({ C, s, t, lang, strict, overrides, avoidList, item, onOpen, onDelete, showTime }) {
   const p = item.product;
   const r = p ? analyze(p, strict, lang, overrides) : null;
   const h = r ? r.halal.status : item.h || 'unknown', k = r ? r.kosher.status : item.k || 'unknown';
   const name = p ? productName(p, lang, t) : item.name || item.code;
+  const hits = p && avoidList && avoidList.length ? checkAvoid(p, ingText(p, lang), avoidList) : [];
+  const avoidHit = hits.some(x => x.level === 'contains') ? 'no' : hits.length ? 'doubt' : null;
   return (
     <View style={s.histRow}>
       <Pressable style={s.histMain} onPress={onOpen} accessibilityRole="button" testID={'hist-' + item.code}>
@@ -339,6 +346,7 @@ function HistoryRow({ C, s, t, lang, strict, overrides, item, onOpen, onDelete, 
           <Text style={s.sub} numberOfLines={1}>{[p && p.brands, showTime ? timeLabel(item.ts) : null].filter(Boolean).join(' · ')}</Text>
           <View style={s.dots}>
             <Dot C={C} s={s} status={h} label={t.halal} /><Dot C={C} s={s} status={k} label={t.kosher} />
+            {avoidHit ? <View style={[s.dot, { backgroundColor: C[avoidHit] }]}><Text style={s.dotTxt}>⚠ {t.avoidTag}</Text></View> : null}
             {item.changed ? <View style={[s.dot, { backgroundColor: YELLOW }]}><Text style={[s.dotTxt, { color: '#101418' }]}>{t.changed}</Text></View> : null}
           </View>
         </View>
@@ -361,7 +369,7 @@ function Nudge({ s, t, text, onGo, onClose, testID }) {
 
 // ——— Home ———
 function Home(props) {
-  const { C, s, t, lang, rtl, brand, strict, overrides, premium, changeStrict, history, saved, scans, nudgeOff, setNudgeOff, adNudge, setAdNudge, lookup, show, msg, busy, go, needPremium } = props;
+  const { C, s, t, lang, rtl, brand, strict, overrides, avoidList, premium, changeStrict, history, saved, scans, nudgeOff, setNudgeOff, adNudge, setAdNudge, lookup, show, msg, busy, go, needPremium } = props;
   const insets = useSafeAreaInsets();
   const [code, setCode] = useState('');
   const [ing, setIng] = useState('');
@@ -465,7 +473,7 @@ function Home(props) {
             </View>
             <View style={{ gap: 8 }}>
               {history.slice(0, 3).map(x => (
-                <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} overrides={overrides} item={x}
+                <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} overrides={overrides} avoidList={avoidList} item={x}
                   onOpen={() => (x.product ? show({ ...x.product, code: x.code }) : lookup(x.code))} />
               ))}
             </View>
@@ -475,7 +483,7 @@ function Home(props) {
             <Pressable onPress={() => go('settings', 'home')} style={s.footLink} accessibilityRole="button" testID="settings-btn"><Text style={s.link}>{premium ? t.premiumTitle : t.getPremium} · {t.rules} · {t.theme}</Text></Pressable>
           </View>
           <BannerSlot s={s} t={t} premium={premium} />
-          <Text style={[s.sub, { marginTop: 14, fontSize: 12 }]}>{current ? current.name : ''} · Halko 1.3</Text>
+          <Text style={[s.sub, { marginTop: 14, fontSize: 12 }]}>{current ? current.name : ''} · Halko 1.4</Text>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -484,7 +492,7 @@ function Home(props) {
 
 // ——— History page ———
 const FILTERS = ['all', 'noH', 'noK', 'doubt', 'ok'];
-function History({ C, s, t, lang, rtl, strict, overrides, premium, history, removeHistory, clearHistory, show, lookup, setScreen }) {
+function History({ C, s, t, lang, rtl, strict, overrides, avoidList, premium, history, removeHistory, clearHistory, show, lookup, setScreen }) {
   const insets = useSafeAreaInsets();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
@@ -533,7 +541,7 @@ function History({ C, s, t, lang, rtl, strict, overrides, premium, history, remo
               <Text style={s.groupLabel}>{g.label}</Text>
               <View style={{ gap: 8 }}>
                 {g.items.map(({ x }) => (
-                  <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} overrides={overrides} item={x} showTime
+                  <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} overrides={overrides} avoidList={avoidList} item={x} showTime
                     onOpen={() => (x.product ? show({ ...x.product, code: x.code }, 'history') : lookup(x.code, 'history'))}
                     onDelete={() => removeHistory(x.code)} />
                 ))}
@@ -638,11 +646,12 @@ const sc = StyleSheet.create({
 
 // ——— Result ———
 function Result(props) {
-  const { C, s, t, lang, rtl, strict, overrides, premium, product: p, leaveResult, lookup, go, returnTo, saved, list, toggleSaved, addToList, needPremium, flash } = props;
+  const { C, s, t, lang, rtl, strict, overrides, avoidList, premium, product: p, leaveResult, lookup, go, returnTo, saved, list, toggleSaved, addToList, needPremium, flash } = props;
   const insets = useSafeAreaInsets();
   const r = analyze(p, strict, lang, overrides);
   const raw = ingText(p, lang);
-  const words = [...r.halal.reasons, ...r.kosher.reasons].filter(x => x.level > 0).map(x => x.word);
+  const hits = checkAvoid(p, raw, avoidList);
+  const words = [...r.halal.reasons, ...r.kosher.reasons].filter(x => x.level > 0).map(x => x.word).concat(hits.map(x => x.word));
   const meta = [p.brands, !isLocal(p) ? p.code : '', /^demo/.test(p.code || '') ? t.sample : ''].filter(Boolean).join(' · ');
   const origin = madeIn(p, t, lang);
   const [alts, setAlts] = useState(null);
@@ -688,6 +697,7 @@ function Result(props) {
         </View>
       ) : null}
 
+      {avoidList.length > 0 && <AvoidCard C={C} s={s} t={t} lang={lang} raw={raw} hits={hits} />}
       <Verdict C={C} s={s} t={t} k="h" v={r.halal} raw={raw} />
       <Verdict C={C} s={s} t={t} k="k" v={r.kosher} raw={raw} kosherType={r.kosherType} premium={premium} onLocked={() => go('paywall', 'result')} />
 
@@ -722,6 +732,24 @@ function Result(props) {
       <Text style={[s.sub, { marginTop: 18, fontSize: 13 }]}>{t.disclaimer}</Text>
       <BannerSlot s={s} t={t} premium={premium} />
     </ScrollView>
+  );
+}
+
+function AvoidCard({ C, s, t, lang, raw, hits }) {
+  const bad = hits.some(x => x.level === 'contains');
+  if (!hits.length) return <Text style={[s.avoidOk, { color: C.ok }]} testID="avoid-ok">✓ {t.avoidOk}</Text>;
+  const st = bad ? 'no' : 'doubt';
+  return (
+    <View style={[s.verdict, { borderColor: C[st], backgroundColor: C[st + 'b'] }]} testID="avoid-card">
+      <Text style={s.vLabel}>{t.avoidTitle}</Text>
+      {hits.map((x, i) => (
+        <View key={i} style={[s.reason, i === 0 && { borderTopWidth: 0 }]}>
+          <View style={[s.badge, { backgroundColor: x.level === 'contains' ? C.no : C.doubt }]}><Text style={s.badgeTxt}>{x.level === 'contains' ? '✕' : '?'}</Text></View>
+          <Text style={s.reasonTxt}><Text style={s.strong}>{x.level === 'contains' ? t.contains : t.mayContain}: {itemName(x.item, lang)}</Text>{x.word && HK.norm(rawWord(raw, x.word)) !== HK.norm(itemName(x.item, lang)) ? ' — ' + rawWord(raw, x.word) : ''}</Text>
+        </View>
+      ))}
+      <Text style={[s.sub, { marginTop: 6, fontSize: 12 }]}>{t.avoidWarn}</Text>
+    </View>
   );
 }
 
@@ -853,7 +881,7 @@ function Photo({ C, s, t, rtl, show, setScreen }) {
 
 // ——— Saved products & shopping list (Premium) ———
 function Saved(props) {
-  const { C, s, t, lang, rtl, strict, overrides, saved, setSaved, persistSaved, list, setList, persistList, addToList, show, setScreen } = props;
+  const { C, s, t, lang, rtl, strict, overrides, avoidList, saved, setSaved, persistSaved, list, setList, persistList, addToList, show, setScreen } = props;
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState('saved');
   const [item, setItem] = useState('');
@@ -871,7 +899,7 @@ function Saved(props) {
           ))}
         </View>
         {tab === 'saved' ? (saved.length ? <View style={{ gap: 8 }}>
-          {saved.map(x => <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} overrides={overrides} item={x}
+          {saved.map(x => <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} overrides={overrides} avoidList={avoidList} item={x}
             onOpen={() => show({ ...x.product, code: x.code }, 'saved')} onDelete={() => setSaved(cur => persistSaved(cur.filter(y => y.code !== x.code)))} />)}
         </View> : <Text style={s.sub} testID="saved-empty">{t.savedEmpty}</Text>) : <>
           <View style={s.row}>
@@ -897,46 +925,123 @@ function Saved(props) {
   );
 }
 
-// ——— My rules (Premium) ———
+// ——— My rules (Premium): start empty, add with + and search ———
 const CHOICES = ['default', 'ok', 'no'];
-function Rules({ C, s, t, rtl, brand, rules, changeRules, setScreen }) {
+function Rules({ C, s, t, lang, rtl, brand, rules, changeRules, avoid, changeAvoid, setScreen }) {
   const insets = useSafeAreaInsets();
+  const [picking, setPicking] = useState(false);
+  const [q, setQ] = useState('');
   const set = (id, key, v) => {
     const next = { ...rules, [id]: { ...(rules[id] || {}) } };
     if (v === 'default') delete next[id][key]; else next[id][key] = v;
-    if (!Object.keys(next[id]).length) delete next[id];
     changeRules(next);
   };
+  const removeDebated = id => { const next = { ...rules }; delete next[id]; changeRules(next); };
   const label = v => (v === 'ok' ? t.ruleAllow : v === 'no' ? t.ruleAvoid : t.ruleDefault);
+  const debatedIds = Object.keys(rules).filter(id => HK.DEBATED.includes(id));
+  const nothing = !avoid.length && !debatedIds.length;
+
+  if (picking) {
+    const needle = HK.norm(q).trim();
+    const match = (...names) => !needle || names.some(n => HK.norm(n || '').includes(needle));
+    const taken = new Set(avoid.map(a => a.id));
+    const groups = [
+      { title: t.catAllergy, items: CATALOG.filter(x => x.group === 'allergen' && !taken.has(x.id) && match(itemName(x, lang), itemName(x, 'en'), x.id)).map(x => ({ key: x.id, name: itemName(x, lang), add: () => changeAvoid([...avoid, { id: x.id }]) })) },
+      { title: t.catFood, items: CATALOG.filter(x => x.group === 'food' && !taken.has(x.id) && match(itemName(x, lang), itemName(x, 'en'), x.id)).map(x => ({ key: x.id, name: itemName(x, lang), add: () => changeAvoid([...avoid, { id: x.id }]) })) },
+      { title: t.catDebated, items: HK.DEBATED.filter(id => !rules[id] && match(t.reasons[id], TXT.en.reasons[id], id)).map(id => ({ key: id, name: t.reasons[id], add: () => changeRules({ ...rules, [id]: { h: 'no', k: 'no' } }) })) }
+    ].filter(g => g.items.length);
+    const exact = q.trim().length >= 2 && !CATALOG.some(x => HK.norm(itemName(x, lang)) === needle) && !avoid.some(a => a.label && HK.norm(a.label) === needle);
+    const addCustom = () => { const label = q.trim(); changeAvoid([...avoid, { id: 'custom:' + HK.norm(label).replace(/\s+/g, '-'), label }]); setQ(''); setPicking(false); };
+    return (
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }} keyboardShouldPersistTaps="handled">
+          <TopBar s={s} t={t} rtl={rtl} onBack={() => { setPicking(false); setQ(''); }} right={
+            <Pressable onPress={() => { setPicking(false); setQ(''); }} style={s.ghostBtn} accessibilityRole="button" testID="picker-done"><Text style={s.ghostTxt}>{t.done}</Text></Pressable>} />
+          <Text style={s.pageTitle} accessibilityRole="header">{t.addRule}</Text>
+          <TextInput value={q} onChangeText={setQ} placeholder={t.searchIngr} placeholderTextColor={C.mute} autoFocus style={[s.input, { marginTop: 12 }]} testID="rule-search" accessibilityLabel={t.searchIngr} returnKeyType="done" onSubmitEditing={() => exact && addCustom()} />
+          {exact && (
+            <Pressable onPress={addCustom} style={[s.pickRow, { marginTop: 12, borderColor: brand }]} accessibilityRole="button" testID="add-custom">
+              <Text style={[s.pickPlus, { color: brand }]}>+</Text>
+              <View style={{ flex: 1 }}><Text style={s.histName}>{t.addCustom(q.trim())}</Text><Text style={s.sub}>{t.customNote}</Text></View>
+            </Pressable>
+          )}
+          {groups.map(g => (
+            <View key={g.title}>
+              <Text style={s.groupLabel}>{g.title}</Text>
+              <View style={{ gap: 6 }}>
+                {g.items.map(it => (
+                  <Pressable key={it.key} onPress={() => { it.add(); setQ(''); }} style={s.pickRow} accessibilityRole="button" testID={'pick-' + it.key}>
+                    <Text style={[s.pickPlus, { color: brand }]}>+</Text><Text style={[s.histName, { flex: 1 }]}>{it.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ))}
+          {!groups.length && !exact && <Text style={[s.sub, { marginTop: 16 }]} testID="no-results">{t.noResults}</Text>}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    );
+  }
+
   return (
     <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }}>
-      <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen('settings')} right={Object.keys(rules).length ? (
-        <Pressable onPress={() => changeRules({})} style={s.ghostBtn} accessibilityRole="button" testID="rules-reset"><Text style={[s.ghostTxt, { color: C.no }]}>{t.resetRules}</Text></Pressable>) : null} />
+      <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen('settings')} right={!nothing ? (
+        <Pressable onPress={() => { changeRules({}); changeAvoid([]); }} style={s.ghostBtn} accessibilityRole="button" testID="rules-reset"><Text style={[s.ghostTxt, { color: C.no }]}>{t.resetRules}</Text></Pressable>) : null} />
       <Text style={s.pageTitle} accessibilityRole="header">{t.rules}</Text>
-      <Text style={[s.sub, { marginTop: 6, marginBottom: 12 }]}>{t.rulesSub}</Text>
-      <View style={{ gap: 10 }}>
-        {HK.DEBATED.map(id => (
-          <View key={id} style={s.card} testID={'rule-' + id}>
-            <Text style={[s.h3, { marginBottom: 8 }]}>{t.reasons[id]}</Text>
-            {['h', 'k'].map(key => {
-              const cur = (rules[id] && rules[id][key]) || 'default';
-              return (
-                <View key={key} style={s.ruleRow}>
-                  <Text style={[s.sub, { width: 70 }]}>{key === 'h' ? t.halal : t.kosher}</Text>
-                  <View style={[s.seg, { flex: 1 }]}>
-                    {CHOICES.map(v => (
-                      <Pressable key={v} onPress={() => set(id, key, v)} style={[s.segBtn, cur === v && { backgroundColor: v === 'no' ? C.no : v === 'ok' ? C.ok : brand }]}
-                        accessibilityRole="radio" accessibilityState={{ selected: cur === v }} testID={`rule-${id}-${key}-${v}`}>
-                        <Text style={[s.segTxt, cur === v && { color: '#fff' }]} numberOfLines={1}>{label(v)}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
+      <Text style={[s.sub, { marginTop: 6, marginBottom: 14 }]}>{t.rulesSub}</Text>
+      <Pressable onPress={() => setPicking(true)} style={({ pressed }) => [s.scanBtn, pressed && { opacity: 0.85 }]} accessibilityRole="button" testID="add-rule">
+        <Text style={[s.scanTxt, { fontSize: 24, lineHeight: 26 }]}>+</Text><Text style={s.scanTxt}>{t.addRule}</Text>
+      </Pressable>
+      {nothing && <Text style={[s.sub, { marginTop: 18, textAlign: 'center' }]} testID="rules-empty">{t.rulesEmpty}</Text>}
+
+      {avoid.length > 0 && <>
+        <Text style={s.section}>{t.avoidSection}</Text>
+        <View style={{ gap: 8 }}>
+          {avoid.map(a => {
+            const item = a.label ? a : CATALOG.find(x => x.id === a.id);
+            if (!item) return null;
+            return (
+              <View key={a.id} style={s.histRow} testID={'avoid-' + a.id}>
+                <View style={[s.histMain, { minHeight: 52 }]}>
+                  <View style={[s.badge, { backgroundColor: C.no }]}><Text style={s.badgeTxt}>✕</Text></View>
+                  <View style={{ flex: 1 }}><Text style={s.histName}>{a.label || itemName(item, lang)}</Text>{a.label ? <Text style={s.sub}>{t.customNote}</Text> : null}</View>
                 </View>
-              );
-            })}
-          </View>
-        ))}
-      </View>
+                <Pressable onPress={() => changeAvoid(avoid.filter(x => x.id !== a.id))} style={s.delBtn} accessibilityRole="button" accessibilityLabel={t.remove} testID={'remove-' + a.id}><Text style={s.delTxt}>✕</Text></Pressable>
+              </View>
+            );
+          })}
+        </View>
+      </>}
+
+      {debatedIds.length > 0 && <>
+        <Text style={s.section}>{t.debatedSection}</Text>
+        <View style={{ gap: 10 }}>
+          {debatedIds.map(id => (
+            <View key={id} style={s.card} testID={'rule-' + id}>
+              <View style={[s.row, { alignItems: 'flex-start' }]}>
+                <Text style={[s.h3, { flex: 1, marginBottom: 8 }]}>{t.reasons[id]}</Text>
+                <Pressable onPress={() => removeDebated(id)} style={[s.delBtn, { marginTop: -10 }]} accessibilityRole="button" accessibilityLabel={t.remove} testID={'remove-' + id}><Text style={s.delTxt}>✕</Text></Pressable>
+              </View>
+              {['h', 'k'].map(key => {
+                const cur = (rules[id] && rules[id][key]) || 'default';
+                return (
+                  <View key={key} style={s.ruleRow}>
+                    <Text style={[s.sub, { width: 70 }]}>{key === 'h' ? t.halal : t.kosher}</Text>
+                    <View style={[s.seg, { flex: 1 }]}>
+                      {CHOICES.map(v => (
+                        <Pressable key={v} onPress={() => set(id, key, v)} style={[s.segBtn, cur === v && { backgroundColor: v === 'no' ? C.no : v === 'ok' ? C.ok : brand }]}
+                          accessibilityRole="radio" accessibilityState={{ selected: cur === v }} testID={`rule-${id}-${key}-${v}`}>
+                          <Text style={[s.segTxt, cur === v && { color: '#fff' }]} numberOfLines={1}>{label(v)}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      </>}
     </ScrollView>
   );
 }
@@ -1107,6 +1212,9 @@ function makeStyles(C, rtl, manrope, brand) {
     segOn: { backgroundColor: brand },
     segTxt: { color: C.ink, fontSize: 13, ...f('b') },
     segTxtOn: { color: '#fff' },
+    pickRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, minHeight: 52, paddingHorizontal: 14, paddingVertical: 8 },
+    pickPlus: { fontSize: 24, fontWeight: '800', width: 22, textAlign: 'center' },
+    avoidOk: { fontSize: 14, marginBottom: 10, ...f('b'), ...tx },
     ruleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
     setRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     themeChip: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 2, borderColor: C.line, borderRadius: 12, paddingHorizontal: 10, minHeight: 42 },

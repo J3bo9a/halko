@@ -5,7 +5,7 @@
   // Strip accents, lowercase, unify punctuation.
   function norm(s) {
     return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-      .replace(/ł/g, 'l').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/đ/g, 'd').replace(/ı/g, 'i')
+      .replace(/œ/g, 'oe').replace(/ł/g, 'l').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/đ/g, 'd').replace(/ı/g, 'i')
       .replace(/[’`]/g, "'").replace(/_/g, ' ').replace(/\s+/g, ' ');
   }
 
@@ -43,7 +43,7 @@
     /\b([a-z]+)[- ]free\b/g,
     /\b0 ?% (alcool|alcohol)\b/g,
     /\b(ohne|sin|senza|zonder|sem|bez)\s+(?:zusatz von |zugesetzte?n? |anadir |anadido |aggiunta di |aggiunt[oi] |toegevoegde? |adicao de |adicionad[oa] |dodatku )?([a-z'-]+)/g,
-    /\b(alkohol|gelatine)frei\b/g
+    /\b([a-z]+)frei\b/g
   ];
   // "bière sans alcool" can still hold up to ~0.5–1.2% alcohol: flag before negations are stripped
   const NA_DRINK = /\b((biere|vin|cidre|beer|wine|cider|sangria)s? (sans alcool|desalcoolisee?|0[,.]0 ?%)|(alcohol[- ]free|non[- ]alcoholic|dealcoholi[sz]ed) (beer|wine|cider)s?|(beer|wine|cider) (0[.,]0 ?%|alcohol[- ]free)|alkoholfreie?s? (bier|wein|weissbier)|(bier|wein),? alkoholfrei|(cerveza|vino|sidra) (sin alcohol|0[,.]0)|(birra|vino) analcolic[oa]|alcoholvrije? (bier|wijn)|(cerveja|vinho) sem alcool|(piwo|wino) bezalkoholowe)\b/g;
@@ -169,10 +169,10 @@
   };
   const ALC_CAT = /^en:(alcoholic-beverages|wines|red-wines|white-wines|beers|spirits|liqueurs|ciders|champagnes|sparkling-wines)$/;
 
-  function prep(text) {
+  function prep(text, keepNeutral) {
     let t = ' ' + norm(text) + ' ';
     t = t.replace(NA_DRINK, ' zzna ');
-    NEUTRAL.forEach(re => { t = t.replace(re, ' ~ '); });
+    if (!keepNeutral) NEUTRAL.forEach(re => { t = t.replace(re, ' ~ '); });
     NEGATION.forEach(re => { t = t.replace(re, ' ~ '); });
     return t;
   }
@@ -289,7 +289,14 @@
   // rules people most often disagree on — the ones "My rules" lets users change
   const DEBATED = ['emulsifiers', 'glycerol', 'stearic', 'flavour', 'gelatin-beef', 'gelatin-fish', 'shellac', 'carmine', 'insects', 'wine-vinegar',
     'na-drink', 'rennet', 'cheese', 'whey', 'nucleotides', 'shellfish', 'cysteine', 'bone', 'meat', 'grape-juice'];
-  const api = { analyze, norm, NO, DOUBT, OK, DEBATED };
+  // normalised text split into main ingredients and "may contain" traces (negations and harmless phrases removed)
+  // keepNeutral: leave phrases like "lait de coco" in place (the avoid list handles them per item)
+  function split(text, keepNeutral) {
+    const t = prep(text, keepNeutral);
+    const cut = t.search(TRACES);
+    return cut >= 0 ? { main: t.slice(0, cut), traces: t.slice(cut) } : { main: t, traces: '' };
+  }
+  const api = { analyze, norm, split, NO, DOUBT, OK, DEBATED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.HK = api;
 })(this);
