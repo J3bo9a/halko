@@ -5,6 +5,7 @@
   // Strip accents, lowercase, unify punctuation.
   function norm(s) {
     return (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .replace(/ł/g, 'l').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/đ/g, 'd').replace(/ı/g, 'i')
       .replace(/[’`]/g, "'").replace(/_/g, ' ').replace(/\s+/g, ' ');
   }
 
@@ -21,17 +22,32 @@
     // non-wine vinegars and brewer's yeast are not alcohol
     /\bvinaigre (de cidre|d'alcool|d'alcool coloree?|de malt|de riz|blanc|de xeres)\b/g,
     /\b(apple cider|cider|malt|spirit|rice|white|distilled|alcohol) vinegar\b/g,
-    /\b(levure de biere|brewer'?s yeast)\b/g
+    /\b(levure de biere|brewer'?s yeast)\b/g,
+    // same traps in other European languages
+    /\b(kokos|mandel|hafer|soja|reis|nuss|cashew)(milch|drink|sahne)\b/g, /\b(kakao|erdnuss|shea|nuss)butter\b/g,
+    /\b(leche|bebida|nata) de (coco|almendras?|avena|soja|arroz)\b/g, /\bmanteca de cacao\b/g, /\bmantequilla de (cacahuete|mani)\b/g,
+    /\b(latte|bevanda|panna) di (cocco|mandorla|avena|soia|riso)\b/g, /\bburro di (cacao|arachidi)\b/g,
+    /\b(kokos|amandel|haver|soja|rijst)(melk|drank|room)\b/g, /\b(cacao|pinda)boter\b/g,
+    /\b(leite|bebida|natas?) de (coco|amendoa|aveia|soja|arroz)\b/g, /\bmanteiga de (cacau|amendoim)\b/g,
+    /\b(mleko|napoj) (kokosowe|migdalowe|owsiane|sojowe|ryzowe)\b/g, /\bmaslo (kakaowe|orzechowe)\b/g,
+    /\b(branntwein|tafel|sprit|apfel|reis|malz|kraeuter|krauter)essig\b/g, /\b(vinagre|aceto) (de alcohol|di alcol|de manzana|di mele|de sidra|de arroz|di riso|de alcool|de maca)\b/g,
+    /\b(appel|natuur|alcohol)?azijn\b/g, /\bocet (spirytusowy|jablkowy|ryzowy)\b/g,
+    /\b(bierhefe|levadura de cerveza|lievito di birra|biergist|levedura de cerveja|fermento de cerveja|drozdze piwne)\b/g,
+    /\b(mikrobielles|vegetarisches|pflanzliches) lab\b/g, /\b(microbial|vegetarian) rennet\b/g, /\b(presure|coagulant) (microbienne?|vegetale?)\b/g,
+    /\b(cuajo|caglio|coalho|stremsel|podpuszczka) (microbiano|microbico|vegetal|vegetale|microbiele?|mikrobiologiczna)\b/g,
+    /\b(fromage|queso|formaggio|kaas|queijo|ser|kase) (vegano|vegan|vegetal|vegetale|vegetaal|weganski)\b/g
   ];
   // "sans alcool", "without gelatin", "alcohol-free" → remove the negated word
   const NEGATION = [
     /\b(sans|without|free from|exempt de)\s+(?:ajout de |added |d'|de )?([a-z'-]+(?: de [a-z]+)?)/g,
     /\b([a-z]+)[- ]free\b/g,
-    /\b0 ?% (alcool|alcohol)\b/g
+    /\b0 ?% (alcool|alcohol)\b/g,
+    /\b(ohne|sin|senza|zonder|sem|bez)\s+(?:zusatz von |zugesetzte?n? |anadir |anadido |aggiunta di |aggiunt[oi] |toegevoegde? |adicao de |adicionad[oa] |dodatku )?([a-z'-]+)/g,
+    /\b(alkohol|gelatine)frei\b/g
   ];
   // "bière sans alcool" can still hold up to ~0.5–1.2% alcohol: flag before negations are stripped
-  const NA_DRINK = /\b((biere|vin|cidre|beer|wine|cider|sangria)s? (sans alcool|desalcoolisee?|0[,.]0 ?%)|(alcohol[- ]free|non-alcoholic|dealcoholi[sz]ed) (beer|wine|cider)s?|(beer|wine|cider) (0[.,]0 ?%|alcohol[- ]free))\b/g;
-  const TRACES = /(peut contenir|traces? (eventuelles? )?d|may contain|could contain|contains traces|fabrique dans un atelier|produced in a factory)/;
+  const NA_DRINK = /\b((biere|vin|cidre|beer|wine|cider|sangria)s? (sans alcool|desalcoolisee?|0[,.]0 ?%)|(alcohol[- ]free|non[- ]alcoholic|dealcoholi[sz]ed) (beer|wine|cider)s?|(beer|wine|cider) (0[.,]0 ?%|alcohol[- ]free)|alkoholfreie?s? (bier|wein|weissbier)|(bier|wein),? alkoholfrei|(cerveza|vino|sidra) (sin alcohol|0[,.]0)|(birra|vino) analcolic[oa]|alcoholvrije? (bier|wijn)|(cerveja|vinho) sem alcool|(piwo|wino) bezalkoholowe)\b/g;
+  const TRACES = /(peut contenir|traces? (eventuelles? )?d|may contain|could contain|contains traces|fabrique dans un atelier|produced in a factory|kann spuren|spuren von|enthalt moglicherweise|kann .{0,40}enthalten|puede contener|trazas de|puo contenere|tracce di|kan sporen|sporen van|kan .{0,30}bevatten|pode conter|vestigios de|moze zawierac|sladowe ilosci)/;
 
   // Each rule: id, regex on normalized text, halal/kosher levels [standard, strict],
   // reason text in EN/FR. `veg` = rule cancelled if a plant origin is written right after it.
@@ -111,13 +127,45 @@
       h: [OK, DOUBT], k: [OK, DOUBT], en: 'Flavourings — carrier may contain alcohol or animal ingredients', fr: "Arômes — le support peut contenir de l'alcool ou des ingrédients animaux" }
   ];
 
-  const DAIRY = /\b(lait|milk|beurre|butter|creme|cream|fromages?|cheeses?|lactoserum|whey|yaourts?|yogh?o?urts?|caseine?|caseinates?|lactose|ghee|mozzarella|emmental|cheddar|parmesan|mascarpone|ricotta)\b/;
-  const FISH = /\b(poissons?|fish|saumon|salmon|thon|tuna|cabillaud|cod|sardines?|maquereau|mackerel|anchois|anchov(y|ies)|colin|hareng|herring|truite|trout)\b/;
-  const PLANT_ORIGIN = /(vegeta|vegetable|plant|colza|rapeseed|tournesol|sunflower|palme?|palm|soja|soy|coco|non animal)/;
+
+  const EXTRA = {
+    pork: '\\b(schwein\\w*|\\w+schweine?\\w*|speck|\\w+speck|schinken|\\w+schinken|schmalz|cerdo|porcino|jamon|tocino|panceta|maiale|suin[oa]|strutto|lardo|varken\\w*|spek|reuzel|porco|suino|banha|presunto|toucinho|wieprz\\w*|smalec|boczek|szynk\\w*)\\b',
+    blood: '\\b(blut\\w*|sangre|sangue|bloed|krew)\\b',
+    'pork-likely': '\\b(salame|salchichon|fuet|sobrasada|mortadela|kielbas\\w*|\\w*wurst|salsicce?|chourico|worst)\\b',
+    'wine-vinegar': '\\b(\\w*weinessig|vinagre de (vino|vinho|jerez)|aceto (di vino|balsamico)|wijnazijn|ocet winny|vinagre balsamico)\\b',
+    alcohol: '\\b(alkohol(?!frei)\\w*|ethylalkohol|wein|(?!schw)\\w+wein|bier|\\w+bier|weinbrand|branntwein|likor|vino|cerveza|ron|licor|alcol|birra|liquore|wijn|likeur|vinho|cerveja|wino|piwo|likier|spirytus|wodka|sidra|sidro|prosecco|sekt|cava)\\b',
+    'grape-alc': '\\b(wein|(?!schw)\\w+wein|weinbrand|vino|wijn|vinho|wino|prosecco|sekt|cava)\\b',
+    'grape-juice': '\\b(traubensaft\\w*|traubenmost|zumo de uva|mosto de uva|succo d\'uva|mosto d\'uva|druivensap|sumo de uva|sok winogronowy|soku winogronowego)\\b',
+    'gelatin-fish': '\\b(fischgelatine|gelatina (de pescado|di pesce|de peixe)|visgelatine|zelatyna rybna)\\b',
+    'gelatin-beef': '\\b(rind(er)?gelatine|gelatina (bovina|de (res|vacuno|bovino|vaca))|rundergelatine|zelatyna wolowa)\\b',
+    gelatin: '\\b(gelatina|zelatyna|\\w+gelatine)\\b',
+    carmine: '\\b(karmin\\w*|cochenille|carminio|karmijn|cochonilha|koszenila)\\b',
+    insects: '\\b(insekten\\w*|insectos?|insetti|insecten|insetos?|owad\\w*|mehlwurm\\w*|grillen)\\b',
+    shellac: '\\b(schellack|goma laca|gommalacca|schellak|szelak)\\b',
+    shellfish: '\\b(garnele\\w*|krabben?|\\w*muscheln?|hummer|tintenfisch\\w*|krebstier\\w*|weichtier\\w*|gambas?|langostinos?|camarones?|mejillones?|calamares?|pulpo|almejas?|mariscos?|crustaceos?|moluscos?|gamber(i|etti)|cozze|vongole|calamari|polpo|frutti di mare|crostacei|molluschi|garnalen|mosselen|inktvis|kreeft|schaaldieren|weekdieren|camarao|camaroes|mexilho(es|ao)|lulas?|polvo|krewet\\w*|malze|kalmar\\w*|skorupiak\\w*|mieczak\\w*)\\b',
+    'fish-nonkosher': '\\b(aal|anguila|anguilla|paling|enguia|wegorz|tiburon|squalo|haai|tubarao|rekin|wels|siluro|meerval|seeteufel)\\b',
+    meat: '\\b(\\w*fleisch\\w*|rind|rinder\\w*|rinds\\w*|huhn|huhner\\w*|hahnchen\\w*|huhnchen\\w*|pute\\w*|truthahn|ente|lamm\\w*|kalb\\w*|geflugel\\w*|kaninchen|pferd\\w*|carne|ternera|vacuno|pollo|pavo|pato|cordero|conejo|caballo|manzo|tacchino|anatra|agnello|vitello|coniglio|cavallo|vlees\\w*|rund|rundvlees|runder\\w*|kip|kippen\\w*|kalkoen|eend|konijn|paard\\w*|frango|borrego|cordeiro|vitela|coelho|cavalo|mieso|miesa|wolow\\w*|kurczak\\w*|kurcz\\w*|indyk\\w*|kaczk\\w*|jagniec\\w*|cielec\\w*|drob(iu|iowe?|iowa|iowy)?|krolik\\w*|konin\\w*)\\b',
+    'meat-nonkosher': '\\b(kaninchen|pferd\\w*|conejo|caballo|coniglio|cavallo|konijn|paard\\w*|coelho|cavalo|krolik\\w*|konin\\w*)\\b',
+    'animal-fat': '\\b(tierische[sn]? fett\\w*|fett,? tierisch|grasas? animal(es)?|grass[oi] animal[ei]|dierlijke? vet\\w*|gorduras? anima(l|is)|tluszcz zwierzecy|rindertalg|talg|sebo|sego)\\b',
+    rennet: '\\b(lab|tierisches lab|kalberlab|cuajo|caglio|stremsel|coalho|podpuszczk\\w*)\\b',
+    cheese: '\\b(kase|\\w+kase|queso|formaggio|formaggi|kaas|\\w+kaas|queijo|ser|sery|grana padano|pecorino|manchego|gorgonzola)\\b',
+    whey: '\\b(molke\\w*|suero( lacteo| de leche)?|siero( di latte)?|wei|weipoeder|soro (de leite|lacteo)|serwatk\\w*)\\b',
+    emulsifiers: '\\b(mono\\w*[ -]+(et|and|und|y|e|en|i)[ -]+di ?gl[iy]cer[iy]d\\w*|(mono|di)gl[iy]cer[iy]d\\w*)',
+    glycerol: '\\b(glycerin\\w*|glicerin\\w*|glicerol\\w*)\\b',
+    stearic: '\\b(stearin\\w*|acido (estearico|stearico)|stearinezuur|kwas stearynowy|stearat\\w*|estearato|stearato)\\b',
+    cysteine: '\\b(l-? ?c[iy]ste[i]?n[ae]?|cystein|cisteina)\\b',
+    bone: '\\b(knochen\\w*|fosfato de (hueso|osso)|fosfato d\'osso|beenderfosfaat|fosforan kostny)\\b',
+    flavour: '\\b(aromen|aroma|aromas|aromi|aromat\\w*)\\b'
+  };
+  for (const r of R) if (EXTRA[r.id]) r.re = new RegExp(r.re.source + '|' + EXTRA[r.id]);
+
+  const DAIRY = /\b(milch\w*|sahne|kase|\w+kase|quark|joghurt|leche|nata|mantequilla|queso|yogur|latte|panna|burro|formaggio|yogurt|melk\w*|room|boter|kaas|\w+kaas|leite|manteiga|queijo|iogurte|mlek\w*|smietan\w*|maslo|jogurt|lait|milk|beurre|butter|creme|cream|fromages?|cheeses?|lactoserum|whey|yaourts?|yogh?o?urts?|caseine?|caseinates?|lactose|ghee|mozzarella|emmental|cheddar|parmesan|mascarpone|ricotta)\b/;
+  const FISH = /\b(fisch\w*|lachs|thunfisch|kabeljau|pescado|atun|bacalao|pesce|tonno|salmone|merluzzo|vis|zalm|tonijn|kabeljauw|peixe|atum|salmao|bacalhau|ryb\w*|losos\w*|tunczyk|dorsz|anchoas?|acciughe|sardell\w*|poissons?|fish|saumon|salmon|thon|tuna|cabillaud|cod|sardines?|maquereau|mackerel|anchois|anchov(y|ies)|colin|hareng|herring|truite|trout)\b/;
+  const PLANT_ORIGIN = /(pflanz|plantaard|roslin|bitkisel|vegeta|vegetable|plant|colza|rapeseed|tournesol|sunflower|palme?|palm|soja|soy|coco|non animal)/;
 
   const CERT = {
-    h: /^(en|fr|ar):(halal|halal-certified|certifie-halal|.*-halal|halal-.*|muslim)$/,
-    k: /^(en|fr|he):(kosher|kosher-certified|casher|cacher|kasher|.*-kosher|kosher-.*|orthodox-union-kosher|kosher-parve|kosher-dairy)$/
+    h: /^[a-z]{2}:(halal|helal|halal-certified|certifie-halal|.*-halal|halal-.*|muslim)$/,
+    k: /^[a-z]{2}:(kosher|koscher|koosjer|koszern\w*|kosher-certified|casher|cacher|kasher|.*-kosher|kosher-.*|orthodox-union-kosher|kosher-parve|kosher-dairy)$/
   };
   const ALC_CAT = /^en:(alcoholic-beverages|wines|red-wines|white-wines|beers|spirits|liqueurs|ciders|champagnes|sparkling-wines)$/;
 
@@ -173,10 +221,16 @@
     scanText(traces, 'traces', hits);
     // additives listed by OFF but written only by name in the text
     if (additives.length) scanText(prep(additives.join(', ')), 'main', hits);
+    // OFF's language-neutral ingredient codes ("en:pork-gelatin"): catch packs in languages the word lists miss
+    const tagText = list => prep((list || []).filter(x => /^en:/.test(x)).map(x => x.slice(3).replace(/-/g, ' ')).join(', '));
+    const ingTags = tagText(p.ingredients_tags);
+    if (ingTags.trim()) scanText(ingTags, 'main', hits);
+    const traceTags = tagText(p.traces_tags);
+    if (traceTags.trim()) scanText(traceTags, 'traces', hits);
 
-    const hasText = raw.trim().length > 0;
+    const hasText = raw.trim().length > 0 || (p.ingredients_tags || []).length > 0;
     const isAlcoholDrink = cats.some(c => ALC_CAT.test(c));
-    const dairy = DAIRY.test(main), fish = FISH.test(main);
+    const dairy = DAIRY.test(main) || DAIRY.test(ingTags), fish = FISH.test(main) || FISH.test(ingTags);
     const meat = hits.some(h => h.area === 'main' && (h.rule.id === 'meat' || h.rule.id === 'pork'));
 
     function verdict(key) {

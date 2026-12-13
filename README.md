@@ -2,7 +2,9 @@
 
 Android and iPhone app (Expo / React Native). Scan a food barcode, get a halal verdict and a kosher verdict, and see exactly which ingredient decided each one.
 
-**Languages:** English, Français, العربية, Español, Deutsch, Türkçe, Bahasa Indonesia, עברית (Arabic and Hebrew lay out right-to-left). The app starts in the phone's language and can be switched from the home screen.
+**Works across Europe:** the ingredient rules read French, English, German, Spanish, Italian, Dutch, Portuguese and Polish, and also use Open Food Facts' language-neutral ingredient codes, so packs in other languages are covered too. Certified alternatives are searched in the phone's own country first.
+
+**App languages (12):** English, Français, Deutsch, Español, Italiano, Nederlands, Português, Polski, Türkçe, العربية, עברית, Bahasa Indonesia (Arabic and Hebrew lay out right-to-left). The app starts in the phone's language and can be switched from the home screen.
 
 **History:** every scanned product is saved on the phone (up to 200), with search, filters (not halal / not kosher / doubtful / no issues), dates, delete and clear-all. Saved products re-open offline and are re-checked with the current settings.
 
@@ -12,9 +14,9 @@ Android and iPhone app (Expo / React Native). Scan a food barcode, get a halal v
 | --- | --- |
 | `App.js` | The app: home, camera scanner, result screens |
 | `src/engine.js` | Halal & kosher rules (ingredients, E-numbers, certification labels, strict mode) |
-| `src/engine.test.js` | 30 rule tests |
+| `src/engine.test.js` | 79 rule tests, incl. real ingredient lists in 8 languages and false-alarm traps |
 | `src/i18n.test.js` | Checks every language has every text and every verdict reason — `npm test` runs both |
-| `src/i18n.js` | All app text in 8 languages, plus 6 offline example products |
+| `src/i18n.js` | All app text in 12 languages, plus 6 offline example products |
 | `src/api.js` | Open Food Facts lookups (product + certified alternatives) |
 | `assets/` | App icon, Android adaptive icon, splash screen |
 | `brand/` | Brand sheet, logo SVG, and the script that draws the icons |

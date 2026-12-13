@@ -9,7 +9,7 @@ import { getLocales } from 'expo-localization';
 import { useFonts, Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold } from '@expo-google-fonts/manrope';
 import HK from './src/engine';
 import { TXT, LANGS, EXAMPLES, pickLang, isRTL } from './src/i18n';
-import { getProduct, getAlternatives } from './src/api';
+import { getProduct, getAlternatives, countryTag } from './src/api';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -305,7 +305,7 @@ function Home({ C, s, t, lang, rtl, strict, changeStrict, history, lookup, show,
               ))}
             </View>
           </>}
-          <Text style={[s.sub, { marginTop: 22, fontSize: 12 }]}>{current ? current.name : ''} · Halko 1.1</Text>
+          <Text style={[s.sub, { marginTop: 22, fontSize: 12 }]}>{current ? current.name : ''} · Halko 1.2</Text>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -484,7 +484,9 @@ function Result({ C, s, t, lang, rtl, strict, product: p, setScreen, lookup, go,
   useEffect(() => { setAlts(null); setAltErr(false); }, [p.code]);
   const loadAlts = async () => {
     setAlts('loading'); setAltErr(false);
-    try { setAlts(await getAlternatives(p.categories_tags.slice(-1)[0], altLabel, p.code)); } catch (e) { setAlts(null); setAltErr(true); }
+    let region = null;
+    try { region = (getLocales()[0] || {}).regionCode; } catch (e) {}
+    try { setAlts(await getAlternatives(p.categories_tags.slice(-1)[0], altLabel, p.code, countryTag(region))); } catch (e) { setAlts(null); setAltErr(true); }
   };
 
   return (

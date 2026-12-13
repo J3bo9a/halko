@@ -24,7 +24,10 @@ for (const { code } of LANGS) {
     fail++; console.log('FAIL', code, { missing, extra, noReason, badFn });
   } else console.log('PASS', code.padEnd(3), `${enKeys.length} keys, ${new Set(engineIds).size} reasons`);
 }
-const cases = [['fr-FR', 'fr'], ['ar-MA', 'ar'], ['iw', 'he'], ['in', 'id'], ['ms-MY', 'id'], ['pt-BR', 'en'], ['', 'en'], ['TR', 'tr']];
+const cases = [['fr-FR', 'fr'], ['ar-MA', 'ar'], ['iw', 'he'], ['in', 'id'], ['ms-MY', 'id'], ['', 'en'], ['TR', 'tr'], ['it-IT', 'it'], ['nl-BE', 'nl'], ['pt-PT', 'pt'], ['pl', 'pl']];
+const pl = new Function('module','exports', src)(m, m.exports);
+const plScans = TXT.pl.scans;
+if ([1,2,5,12,22,25].map(plScans).join('|') !== '1 skan|2 skany|5 skanów|12 skanów|22 skany|25 skanów') { fail++; console.log('FAIL Polish plurals', [1,2,5,12,22,25].map(plScans)); }
 for (const [i, o] of cases) if (pickLang(i) !== o) { fail++; console.log('FAIL pickLang', i, pickLang(i), '!=', o); }
 console.log(fail ? `\n${fail} failed` : '\nall languages complete');
 process.exit(fail ? 1 : 0);
