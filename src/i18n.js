@@ -1,3 +1,5 @@
+import { PREMIUM_TXT } from './i18n-premium.js';
+
 // All app text. Every language must have every key that English has (checked by src/i18n.test.js).
 // Reason texts are keyed by the rule id the engine returns.
 
@@ -534,6 +536,9 @@ export const TXT = {
     }
   }
 };
+
+// add Premium, ads, photo, saved/list, rules, themes and place-of-manufacture text
+for (const k of Object.keys(TXT)) Object.assign(TXT[k], PREMIUM_TXT[k]);
 
 export function pickLang(code) {
   const c = String(code || '').toLowerCase().split(/[-_]/)[0];

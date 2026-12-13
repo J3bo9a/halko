@@ -201,9 +201,14 @@
   }
 
   // product: Open Food Facts product object (or {ingredients_text})
-  // opts: { strict: bool, lang: 'en'|'fr' }
+  // opts: { strict: bool, lang: 'en'|'fr', overrides: { [ruleId]: { h?: 'ok'|'no', k?: 'ok'|'no' } } }
   function analyze(product, opts) {
     opts = opts || {};
+    const OV = opts.overrides || {};
+    const override = (id, key, lvl) => {
+      const o = OV[id] && OV[id][key];
+      return o === 'ok' ? OK : o === 'no' ? NO : lvl;
+    };
     const S = opts.strict ? 1 : 0, L = opts.lang === 'fr' ? 'fr' : 'en';
     const p = product || {};
     const raw = p.ingredients_text || p['ingredients_text_' + L] || p.ingredients_text_fr || p.ingredients_text_en || '';
@@ -238,22 +243,25 @@
       const reasons = [];
       const seen = new Set();
       for (const h of hits) {
-        let lvl = h.rule[key][S];
-        if (lvl === OK && !h.rule.note) continue;
+        const base = h.rule[key][S];
+        let lvl = override(h.rule.id, key, base);
+        const userSet = lvl !== base;
+        if (lvl === OK && (!h.rule.note || userSet)) continue;
         if (h.flavour && lvl === NO) lvl = DOUBT;
         if (h.area === 'traces' && lvl === NO) lvl = DOUBT;
         const k = h.rule.id + h.area;
         if (seen.has(k)) continue; seen.add(k);
-        reasons.push({ id: h.rule.id, level: lvl, word: h.word, traces: h.area === 'traces', flavour: !!h.flavour,
+        reasons.push({ id: h.rule.id, level: lvl, word: h.word, traces: h.area === 'traces', flavour: !!h.flavour, custom: userSet,
           why: h.rule[L] + (h.area === 'traces' ? (L === 'fr' ? ' (traces possibles)' : ' (may contain traces)') : '')
              + (h.flavour ? (L === 'fr' ? ' (dans un arôme)' : ' (in a flavouring)') : '') });
       }
+      const extra = (id, lvl, why) => { const l = override(id, key, lvl); if (l > OK) reasons.push({ id, level: l, word: '', why, custom: l !== lvl }); };
       if (key === 'h' && isAlcoholDrink && !reasons.some(r => r.id === 'alcohol'))
-        reasons.push({ id: 'alcohol-drink', level: NO, word: '', why: L === 'fr' ? 'Boisson alcoolisée' : 'Alcoholic drink' });
+        extra('alcohol-drink', NO, L === 'fr' ? 'Boisson alcoolisée' : 'Alcoholic drink');
       if (key === 'k' && meat && dairy)
-        reasons.push({ id: 'meat-dairy', level: NO, word: '', why: L === 'fr' ? 'Mélange viande et lait (interdit en cacherout)' : 'Meat mixed with dairy (forbidden under kashrut)' });
+        extra('meat-dairy', NO, L === 'fr' ? 'Mélange viande et lait (interdit en cacherout)' : 'Meat mixed with dairy (forbidden under kashrut)');
       if (key === 'k' && meat && fish)
-        reasons.push({ id: 'meat-fish', level: DOUBT, word: '', why: L === 'fr' ? 'Viande et poisson ensemble' : 'Meat and fish together' });
+        extra('meat-fish', DOUBT, L === 'fr' ? 'Viande et poisson ensemble' : 'Meat and fish together');
 
       reasons.sort((a, b) => b.level - a.level);
       const worst = reasons.reduce((m, r) => Math.max(m, r.level), OK);
@@ -264,10 +272,24 @@
       return { status, certified, reasons };
     }
 
-    return { halal: verdict('h'), kosher: verdict('k'), hasIngredients: hasText };
+    // kosher category: meat (fleishig), dairy (milchig) or pareve — from labels first, then ingredients
+    let kosherType;
+    if (labels.some(l => /:kosher-dairy$|:kosher-milchig$/.test(l))) kosherType = 'dairy';
+    else if (labels.some(l => /:kosher-(parve|pareve)$/.test(l))) kosherType = 'pareve';
+    else if (labels.some(l => /:kosher-meat$|:kosher-fleishig$/.test(l))) kosherType = 'meat';
+    else if (meat && dairy) kosherType = 'meat-dairy';
+    else if (meat) kosherType = 'meat';
+    else if (dairy) kosherType = 'dairy';
+    else if (fish) kosherType = 'fish';
+    else kosherType = hasText ? 'pareve' : 'unknown';
+
+    return { halal: verdict('h'), kosher: verdict('k'), hasIngredients: hasText, kosherType };
   }
 
-  const api = { analyze, norm, NO, DOUBT, OK };
+  // rules people most often disagree on — the ones "My rules" lets users change
+  const DEBATED = ['emulsifiers', 'glycerol', 'stearic', 'flavour', 'gelatin-beef', 'gelatin-fish', 'shellac', 'carmine', 'insects', 'wine-vinegar',
+    'na-drink', 'rennet', 'cheese', 'whey', 'nucleotides', 'shellfish', 'cysteine', 'bone', 'meat', 'grape-juice'];
+  const api = { analyze, norm, NO, DOUBT, OK, DEBATED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.HK = api;
 })(this);

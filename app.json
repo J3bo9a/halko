@@ -3,7 +3,7 @@
     "name": "Halko",
     "slug": "halko",
     "scheme": "halko",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -14,7 +14,7 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Halko uses the camera to scan product barcodes."
       },
-      "buildNumber": "3"
+      "buildNumber": "4"
     },
     "android": {
       "package": "com.halko.app",
@@ -27,7 +27,7 @@
       "permissions": [
         "android.permission.CAMERA"
       ],
-      "versionCode": 3
+      "versionCode": 4
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -52,7 +52,22 @@
         }
       ],
       "expo-font",
-      "expo-localization"
+      "expo-localization",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Halko uses the camera to scan barcodes and photograph ingredient lists.",
+          "photosPermission": "Halko reads ingredient lists from photos you choose.",
+          "microphonePermission": false
+        }
+      ]
     ]
   }
 }

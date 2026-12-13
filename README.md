@@ -67,3 +67,31 @@ Verdicts are guidance from ingredient lists, not religious rulings or certificat
 ## Add a language
 
 Copy the `en` block in `src/i18n.js`, translate it, add the code to `LANGS` (with `rtl: true` for right-to-left scripts), and run `npm test` — it fails until every text is translated.
+
+## Money: ads + Halko Premium (v1.3)
+
+**Free version:** every feature that existed before, unlimited, with ads — a banner at the bottom of home, result and history, and a full-screen ad at most once every 5 scans, shown only when leaving a result (never between scan and verdict). Ads are **non-personalised only** (halal/kosher use can reveal religion, a protected category under GDPR).
+
+**Premium:** no ads · ingredient photos (on-device text reading, works offline) · My rules (allow/avoid debated ingredients) · kosher type (meat / dairy / pareve) · saved products with daily recipe-change checks · shopping list · 4 themes · all certified alternatives.
+
+Until you connect real accounts the app runs safely: **Google test ads** and **test-mode purchases** (Premium unlocks without payment; a "Test Premium" switch appears in Premium & settings).
+
+### 1. AdMob (ads)
+1. Create an account at apps.admob.com, add the Android and iOS apps.
+2. Put the two **App IDs** in `app.json` → `react-native-google-mobile-ads` plugin (`androidAppId`, `iosAppId`).
+3. Create a **Banner** and an **Interstitial** ad unit per platform and paste their IDs into `src/config.js` → `adUnits`.
+4. In AdMob → *Blocking controls → Sensitive categories*, block: Alcohol, Gambling, Dating, Sexual & suggestive, plus any other you dislike. Block unwanted advertisers as reports come in.
+5. In AdMob → *Privacy & messaging*, create the **GDPR (European regulations) message** and set *Non-personalised ads* for the EEA, UK and Switzerland. The app shows that consent form on first launch.
+6. Put your support e-mail in `src/config.js` → `supportEmail` to show the "Report this ad" link.
+
+### 2. RevenueCat + stores (Premium)
+1. In **Google Play Console** create: subscription `premium_yearly` (base plan yearly, **7-day free trial** offer), subscription `premium_monthly`, in-app product `premium_lifetime` (one-time), subscription `premium_family_yearly` (7-day trial). Set prices per country there (Play suggests local prices).
+2. Same in **App Store Connect** (turn on *Family Sharing* for the family subscription).
+3. In **RevenueCat**: add both apps, create the entitlement `premium`, attach all four products, and make an offering with packages **Annual**, **Monthly**, **Lifetime** and a custom package whose id contains `family`.
+4. Paste the public SDK keys into `src/config.js` (`revenueCatKeyAndroid`, `revenueCatKeyIos`). Test mode switches off automatically.
+5. **Seasonal offers** (Ramadan, Passover, Black Friday): in RevenueCat, give the offering a metadata field `promo_text` (e.g. "Ramadan offer: first year −50%") and attach discounted offers in the stores; the paywall shows the banner automatically. **Win-back offers** for people who cancel are set up in Play Console / App Store Connect.
+
+### Not built yet
+- **Offline product packs** (needs a place to host monthly country files).
+- **Refer-a-friend** (needs a small server to track invites; store promo codes can be used by hand meanwhile).
+- **Alternative app icons** (themes change the app's colours, not the home-screen icon).

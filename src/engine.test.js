@@ -89,6 +89,11 @@ const T = [
   ['No ingredients', { product_name: 'Mystery' }, {}, 'unknown', 'unknown', []],
   ['French reasons', { ingredients_text: 'Gélatine de porc' }, { lang: 'fr' }, 'no', 'no', ['pork']]
 ];
+// My rules (overrides)
+T.push(['Override: allow E471', { ingredients_text: 'Farine, eau, émulsifiant : E471' }, { overrides: { emulsifiers: { h: 'ok', k: 'ok' } } }, 'ok', 'ok', []]);
+T.push(['Override: avoid shellac', { ingredients_text: "Sucre, cacao, agent d'enrobage : gomme laque" }, { overrides: { shellac: { h: 'no' } } }, 'no', 'ok', ['shellac']]);
+T.push(['Override: allow shellfish for halal only', { ingredients_text: 'Crevettes, sel' }, { strict: true, overrides: { shellfish: { h: 'ok' } } }, 'ok', 'no', ['shellfish']]);
+T.push(['Override never hides pork', { ingredients_text: 'Gélatine de porc' }, { overrides: { gelatin: { h: 'ok', k: 'ok' } } }, 'no', 'no', ['pork']]);
 let pass = 0, fail = 0;
 for (const [name, p, o, eh, ek, ids] of T) {
   const r = HK.analyze(p, o);
@@ -98,6 +103,10 @@ for (const [name, p, o, eh, ek, ids] of T) {
   ok ? pass++ : fail++;
   if (!ok || process.argv[2] === '-v') console.log((ok ? 'PASS ' : 'FAIL ') + name.padEnd(28), 'halal', r.halal.status.padEnd(9), 'kosher', r.kosher.status.padEnd(9), ok ? '' : `expected ${eh}/${ek} ids ${ids} got ${got}`);
 }
+// kosher type
+const KT = [['Lait, sucre', 'dairy'], ['Poulet, sel', 'meat'], ['Poulet, crème', 'meat-dairy'], ['Saumon, sel', 'fish'], ['Sucre, cacao', 'pareve'], ['', 'unknown']];
+for (const [txt, want] of KT) { const got = HK.analyze({ ingredients_text: txt }).kosherType; if (got === want) pass++; else { fail++; console.log('FAIL kosherType', txt, got, '!=', want); } }
+if (HK.analyze({ ingredients_text: 'Sucre, cacao', labels_tags: ['en:kosher-dairy'] }).kosherType === 'dairy') pass++; else { fail++; console.log('FAIL kosherType label'); }
 const fr = HK.analyze({ ingredients_text: 'Gélatine de porc' }, { lang: 'fr' }).halal.reasons[0].why;
 console.log('FR reason:', fr);
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -10,11 +10,15 @@ import { useFonts, Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold } fr
 import HK from './src/engine';
 import { TXT, LANGS, EXAMPLES, pickLang, isRTL } from './src/i18n';
 import { getProduct, getAlternatives, countryTag } from './src/api';
+import { CONFIG } from './src/config';
+import { initAds, AdBanner, showInterstitial, registerInterstitialPreview, canShowPrivacyOptions, showPrivacyOptions, initPurchases, getPlans, buy, restore, TEST_MODE } from './src/monetization';
+import { OCR_AVAILABLE, photoToText } from './src/ocr';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 // ——— Brand ———
-const BRAND = { teal: '#0f3d3a', deep: '#0a2b29', yellow: '#ffd84a', mint: '#cfe3df' };
+const YELLOW = '#ffd84a';
+const THEME_COLORS = { teal: '#0f3d3a', ocean: '#0b3c5d', plum: '#4a1942', charcoal: '#22262a' };
 const THEMES = {
   light: { name: 'light', bg: '#f4f6f5', card: '#ffffff', ink: '#101418', mute: '#5b6766', line: '#dfe5e3', field: '#f4f6f5',
     ok: '#127a43', okb: '#e3f5ea', no: '#c0262d', nob: '#fde7e7', doubt: '#9a5b00', doubtb: '#fff3d6', certified: '#1f5fbf', certifiedb: '#e6efff', unknown: '#5b6766', unknownb: '#eef1f0' },
@@ -22,6 +26,7 @@ const THEMES = {
     ok: '#4fd18b', okb: '#123326', no: '#ff7a7f', nob: '#3a1719', doubt: '#ffc35c', doubtb: '#3a2c10', certified: '#8ab4ff', certifiedb: '#15233d', unknown: '#9aa8a6', unknownb: '#1c2725' }
 };
 const MAX_HISTORY = 200;
+const MAX_SAVED = 300;
 
 const store = {
   async get(k, d) { try { const v = await AsyncStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -56,17 +61,38 @@ function productName(p, lang, t) {
   return p['product_name_' + lang] || p.product_name || p.product_name_fr || p.product_name_en || (k && p[k]) || p.code;
 }
 const isLocal = p => /^(typed|demo)/.test((p && p.code) || '');
-// keep only what is needed to re-check a product offline from the history page
+// keep only what is needed to re-check a product offline
 const snapshot = p => {
   const keep = {};
-  for (const [k, v] of Object.entries(p)) if (/^(code|brands|product_name.*|ingredients_text.*|additives_tags|labels_tags|categories_tags|image_front_small_url)$/.test(k) && v) keep[k] = v;
+  for (const [k, v] of Object.entries(p)) if (/^(code|brands|product_name.*|ingredients_text.*|ingredients_tags|traces_tags|additives_tags|labels_tags|categories_tags|image_front_small_url|manufacturing_places.*|emb_codes_tags)$/.test(k) && v) keep[k] = v;
   return keep;
 };
-function analyze(p, strict, lang) {
-  return HK.analyze({ ...p, ingredients_text: ingText(p, lang) }, { strict, lang: lang === 'fr' ? 'fr' : 'en' });
+function analyze(p, strict, lang, overrides) {
+  return HK.analyze({ ...p, ingredients_text: ingText(p, lang) }, { strict, lang: lang === 'fr' ? 'fr' : 'en', overrides });
 }
 function reasonText(t, r) {
-  return (t.reasons[r.id] || r.why) + (r.traces ? ' ' + t.traces : '') + (r.flavour ? ' ' + t.inFlavour : '');
+  return (t.reasons[r.id] || r.why) + (r.traces ? ' ' + t.traces : '') + (r.flavour ? ' ' + t.inFlavour : '') + (r.custom ? ' · ' + t.rules : '');
+}
+// a fingerprint of the recipe, to notice when a saved product changes its ingredients
+function recipeHash(p) {
+  const s = HK.norm(ingText(p, 'fr') + '|' + (p.additives_tags || []).join(',')).replace(/[^a-z0-9]/g, '');
+  let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return s ? String(h) : '';
+}
+// Where the product was made: the manufacturing place, or the country of the packaging plant from its EMB code
+const EMB = { fr: 'FR', de: 'DE', es: 'ES', it: 'IT', nl: 'NL', be: 'BE', pt: 'PT', pl: 'PL', at: 'AT', ch: 'CH', uk: 'GB', gb: 'GB', ie: 'IE', lu: 'LU', dk: 'DK', se: 'SE', fi: 'FI', cz: 'CZ', sk: 'SK', hu: 'HU', ro: 'RO', bg: 'BG', el: 'GR', gr: 'GR', hr: 'HR', si: 'SI', lt: 'LT', lv: 'LV', ee: 'EE', cy: 'CY', mt: 'MT', no: 'NO', tr: 'TR', ma: 'MA' };
+const flag = cc => String.fromCodePoint(...[...cc].map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
+function countryName(cc, lang) {
+  try { if (typeof Intl !== 'undefined' && Intl.DisplayNames) return new Intl.DisplayNames([lang], { type: 'region' }).of(cc); } catch (e) {}
+  return cc;
+}
+function madeIn(p, t, lang) {
+  if (!p) return null;
+  if (p.manufacturing_places && String(p.manufacturing_places).trim()) return { label: t.madeIn, value: String(p.manufacturing_places).trim() };
+  const tag = (p.emb_codes_tags || []).find(x => /^(emb[- ]|[a-z]{2}-)/.test(x));
+  if (!tag) return null;
+  const cc = /^emb/.test(tag) ? 'FR' : EMB[tag.slice(0, 2)];
+  return cc ? { label: t.packedIn, value: `${flag(cc)} ${countryName(cc, lang)}` } : null;
 }
 function dateLabel(ts, t, lang) {
   const d = new Date(ts), now = new Date();
@@ -92,14 +118,27 @@ function Main() {
   const [lang, setLang] = useState('en');
   const [strict, setStrict] = useState(false);
   const [history, setHistory] = useState([]);
+  const [saved, setSaved] = useState([]);
+  const [list, setList] = useState([]);
+  const [rules, setRules] = useState({});
+  const [theme, setTheme] = useState('teal');
+  const [premium, setPremium] = useState(false);
+  const [scans, setScans] = useState(0);
+  const [nudgeOff, setNudgeOff] = useState(false);
+  const [adNudge, setAdNudge] = useState(false);
+  const [webAd, setWebAd] = useState(false);
+  const [toast, setToast] = useState(null);
   const [screen, setScreen] = useState('home');
   const [returnTo, setReturnTo] = useState('home');
   const [product, setProduct] = useState(null);
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  const lastAdAt = useRef(0);
   const t = TXT[lang];
   const rtl = isRTL(lang);
-  const s = useMemo(() => makeStyles(C, rtl, !!fontsLoaded), [C, rtl, fontsLoaded]);
+  const brand = THEME_COLORS[premium ? theme : 'teal'] || THEME_COLORS.teal;
+  const s = useMemo(() => makeStyles(C, rtl, !!fontsLoaded, brand), [C, rtl, fontsLoaded, brand]);
+  const overrides = premium ? rules : undefined;
 
   useEffect(() => {
     (async () => {
@@ -109,37 +148,74 @@ function Main() {
       setStrict(await store.get('hk-strict', false));
       const h = await store.get('hk-hist', []);
       setHistory(Array.isArray(h) ? h.map(x => ({ ts: x.ts || Date.now(), ...x })) : []);
+      setSaved(await store.get('hk-saved', []));
+      setList(await store.get('hk-list', []));
+      setRules(await store.get('hk-rules', {}));
+      setTheme(await store.get('hk-theme', 'teal'));
+      setScans(await store.get('hk-scans', 0));
+      setNudgeOff(await store.get('hk-nudge20', false));
+      if (TEST_MODE) setPremium(await store.get('hk-premium-test', false));
       setReady(true);
     })();
+    initPurchases(active => setPremium(active));
+    registerInterstitialPreview(() => setWebAd(true));
   }, []);
   useEffect(() => { if (fontsDone && ready) SplashScreen.hideAsync().catch(() => {}); }, [fontsDone, ready]);
+  // ads only for free users; Google's consent form appears first where the law requires it
+  const adsStarted = useRef(false);
+  useEffect(() => { if (ready && !premium && !adsStarted.current) { adsStarted.current = true; initAds(); } }, [ready, premium]);
 
+  const flash = useCallback(m => { setToast(m); setTimeout(() => setToast(null), 2600); }, []);
   const go = useCallback((to, from) => { if (from) setReturnTo(from); setScreen(to); }, []);
+  const needPremium = useCallback((fn, from) => (premium ? fn() : go('paywall', from || screen)), [premium, go, screen]);
+
+  // full-screen ad: at most once every N scans, only when leaving a result (never between scan and verdict)
+  const leaveResult = useCallback(async to => {
+    setScreen(to);
+    if (premium || scans === 0 || scans % CONFIG.interstitialEvery !== 0 || lastAdAt.current === scans) return;
+    lastAdAt.current = scans;
+    if (await showInterstitial()) setAdNudge(true);
+  }, [premium, scans]);
 
   // Android hardware back button: step back inside the app instead of closing it
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (webAd) { setWebAd(false); return true; }
       if (screen === 'home') return false;
-      if (screen === 'result') setScreen(returnTo === 'history' ? 'history' : 'home');
+      if (screen === 'result') leaveResult(returnTo === 'history' || returnTo === 'saved' ? returnTo : 'home');
+      else if (screen === 'rules') setScreen('settings');
+      else if (screen === 'paywall') setScreen(['result', 'settings', 'saved', 'rules', 'photo'].includes(returnTo) ? returnTo : 'home');
       else setScreen('home');
       return true;
     });
     return () => sub.remove();
-  }, [screen, returnTo]);
+  }, [screen, returnTo, leaveResult, webAd]);
 
   const changeLang = l => { setLang(l); store.set('hk-lang', l); };
   const changeStrict = v => { setStrict(v); store.set('hk-strict', v); };
+  const changeTheme = v => { setTheme(v); store.set('hk-theme', v); };
+  const changeRules = v => { setRules(v); store.set('hk-rules', v); };
+  const changePremiumTest = v => { setPremium(v); store.set('hk-premium-test', v); };
 
   const saveHistory = useCallback(next => { store.set('hk-hist', next); return next; }, []);
   const removeHistory = useCallback(code => setHistory(h => saveHistory(h.filter(x => x.code !== code))), [saveHistory]);
   const clearHistory = useCallback(() => setHistory(() => saveHistory([])), [saveHistory]);
+  const persistSaved = useCallback(next => { store.set('hk-saved', next); return next; }, []);
+  const toggleSaved = useCallback(p => setSaved(cur => persistSaved(cur.some(x => x.code === p.code)
+    ? cur.filter(x => x.code !== p.code)
+    : [{ code: p.code, ts: Date.now(), product: snapshot(p), hash: recipeHash(p), changed: false }, ...cur].slice(0, MAX_SAVED))), [persistSaved]);
+  const markSeen = useCallback(code => setSaved(cur => cur.some(x => x.code === code && x.changed) ? persistSaved(cur.map(x => x.code === code ? { ...x, changed: false } : x)) : cur), [persistSaved]);
+  const persistList = useCallback(next => { store.set('hk-list', next); return next; }, []);
+  const addToList = useCallback((text, code) => setList(cur => persistList([...cur, { id: String(Date.now()) + Math.random().toString(36).slice(2, 6), text, code: code || null, done: false }])), [persistList]);
 
   const show = useCallback((p, from = 'home') => {
     setProduct(p); setReturnTo(from); setScreen('result'); setMsg(null);
+    if (!/^demo/.test(p.code || '')) setScans(n => { store.set('hk-scans', n + 1); return n + 1; });
     if (!isLocal(p)) {
       setHistory(h => saveHistory([{ code: p.code, ts: Date.now(), product: snapshot(p) }, ...h.filter(x => x.code !== p.code)].slice(0, MAX_HISTORY)));
+      markSeen(p.code);
     }
-  }, [saveHistory]);
+  }, [saveHistory, markSeen]);
 
   const lookup = useCallback(async (raw, from = 'home') => {
     const code = String(raw || '').replace(/\D/g, '');
@@ -147,27 +223,58 @@ function Main() {
     setBusy(true); setMsg({ k: 'loading' });
     try {
       const p = await getProduct(code);
-      if (!p) { setScreen('home'); setMsg({ err: true, k: 'notFound' }); }
+      if (!p) { setScreen('home'); setMsg({ err: true, k: 'notFound', photo: true }); }
       else show(p, from);
     } catch (e) {
-      // offline: fall back to the copy saved in history, if there is one
-      const saved = history.find(x => x.code === code && x.product);
-      if (saved) show({ ...saved.product, code }, from);
-      else { setScreen('home'); setMsg({ err: true, k: 'netErr' }); }
+      // offline: fall back to a copy saved in history or saved products, if there is one
+      const copy = [...saved, ...history].find(x => x.code === code && x.product);
+      if (copy) show({ ...copy.product, code }, from);
+      else { setScreen('home'); setMsg({ err: true, k: 'netErr', photo: true }); }
     }
     setBusy(false);
-  }, [show, history]);
+  }, [show, history, saved]);
+
+  // Recipe-change alerts (Premium): once a day, re-check saved products against Open Food Facts
+  useEffect(() => {
+    if (!ready || !premium || !saved.length) return;
+    (async () => {
+      const last = await store.get('hk-recipe-check', 0);
+      if (Date.now() - last < 24 * 3600 * 1000) return;
+      await store.set('hk-recipe-check', Date.now());
+      const updates = {};
+      for (const item of saved.slice(0, 60)) {
+        try {
+          const p = await getProduct(item.code);
+          if (!p) continue;
+          const h = recipeHash(p);
+          if (h && item.hash && h !== item.hash) updates[item.code] = { product: snapshot(p), hash: h, changed: true };
+          else if (h && !item.hash) updates[item.code] = { hash: h };
+        } catch (e) { break; } // offline: try again tomorrow
+      }
+      if (Object.keys(updates).length) setSaved(cur => persistSaved(cur.map(x => updates[x.code] ? { ...x, ...updates[x.code] } : x)));
+    })();
+  }, [ready, premium, saved.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!fontsDone || !ready) return null;
-  const ctx = { C, s, t, lang, rtl, strict, changeLang, changeStrict, history, removeHistory, clearHistory, lookup, show, msg, busy, go, setScreen, product, returnTo };
+  const ctx = { C, s, t, lang, rtl, brand, strict, overrides, premium, theme, rules, scans, nudgeOff, adNudge, saved, list,
+    changeLang, changeStrict, changeTheme, changeRules, changePremiumTest, setPremium, setNudgeOff, setAdNudge, flash,
+    history, removeHistory, clearHistory, toggleSaved, setSaved, persistSaved, setList, persistList, addToList,
+    lookup, show, msg, busy, go, setScreen, needPremium, leaveResult, product, returnTo };
   return (
     <View style={{ flex: 1, backgroundColor: screen === 'scan' ? '#000' : C.bg, direction: rtl ? 'rtl' : 'ltr' }}>
-      <StatusBar style={screen === 'home' || screen === 'scan' || C.name === 'dark' ? 'light' : 'dark'} />
+      <StatusBar style={['home', 'scan', 'paywall'].includes(screen) || C.name === 'dark' ? 'light' : 'dark'} />
       {screen === 'home' && <Home {...ctx} />}
       {screen === 'scan' && <Scanner {...ctx} />}
       {screen === 'result' && product && <Result {...ctx} />}
       {screen === 'history' && <History {...ctx} />}
       {screen === 'language' && <LanguagePicker {...ctx} />}
+      {screen === 'paywall' && <Paywall {...ctx} />}
+      {screen === 'photo' && <Photo {...ctx} />}
+      {screen === 'saved' && <Saved {...ctx} />}
+      {screen === 'rules' && <Rules {...ctx} />}
+      {screen === 'settings' && <Settings {...ctx} />}
+      {toast && <View style={s.toast} pointerEvents="none" testID="toast"><Text style={s.toastTxt}>{toast}</Text></View>}
+      {webAd && <WebAdOverlay s={s} t={t} onClose={() => setWebAd(false)} />}
     </View>
   );
 }
@@ -183,12 +290,11 @@ function TopBar({ s, t, rtl, onBack, right }) {
     </View>
   );
 }
-// status tag: colour plus a mark, so a red "Halal" tag can't be misread as "halal"
 const MARK = { no: '✕', doubt: '?', ok: '✓', certified: '✓', unknown: '–' };
 function Dot({ C, s, status, label }) {
   return <View style={[s.dot, { backgroundColor: C[status] || C.mute }]}><Text style={s.dotTxt}>{(MARK[status] || '–') + ' ' + label}</Text></View>;
 }
-// four scan corners drawn with views
+function Badge({ s, t }) { return <View style={s.pBadge}><Text style={s.pBadgeTxt}>{t.premiumBadge}</Text></View>; }
 function ScanGlyph({ size = 22, height, color = '#101418', w = 3 }) {
   const a = Math.min(size, height || size) * 0.36;
   const corner = pos => <View style={[{ position: 'absolute', width: a, height: a, borderColor: color }, pos]} />;
@@ -201,9 +307,27 @@ function ScanGlyph({ size = 22, height, color = '#101418', w = 3 }) {
     </View>
   );
 }
-function HistoryRow({ C, s, t, lang, strict, item, onOpen, onDelete, showTime }) {
+function BannerSlot({ s, t, premium }) {
+  if (premium) return null;
+  const report = () => Linking.openURL(`mailto:${CONFIG.supportEmail}?subject=${encodeURIComponent('Halko — ad report')}&body=${encodeURIComponent('Describe the ad (what it showed, when):\n')}`).catch(() => {});
+  return (
+    <View style={{ marginTop: 18 }}>
+      <AdBanner />
+      {CONFIG.supportEmail ? <Pressable onPress={report} accessibilityRole="button" style={{ alignSelf: 'center', padding: 8 }} testID="report-ad"><Text style={s.smallLink}>{t.reportAd}</Text></Pressable> : null}
+    </View>
+  );
+}
+function WebAdOverlay({ s, t, onClose }) {
+  return (
+    <View style={s.adOverlay} testID="interstitial">
+      <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700', textAlign: 'center' }}>Ad · placeholder{'\n'}(a full-screen ad appears here in the installed app)</Text>
+      <Pressable onPress={onClose} style={s.adClose} accessibilityRole="button" accessibilityLabel={t.close} testID="interstitial-close"><Text style={{ color: '#fff', fontSize: 18, fontWeight: '800' }}>✕</Text></Pressable>
+    </View>
+  );
+}
+function HistoryRow({ C, s, t, lang, strict, overrides, item, onOpen, onDelete, showTime }) {
   const p = item.product;
-  const r = p ? analyze(p, strict, lang) : null;
+  const r = p ? analyze(p, strict, lang, overrides) : null;
   const h = r ? r.halal.status : item.h || 'unknown', k = r ? r.kosher.status : item.k || 'unknown';
   const name = p ? productName(p, lang, t) : item.name || item.code;
   return (
@@ -213,37 +337,50 @@ function HistoryRow({ C, s, t, lang, strict, item, onOpen, onDelete, showTime })
         <View style={{ flex: 1 }}>
           <Text style={s.histName} numberOfLines={1}>{name}</Text>
           <Text style={s.sub} numberOfLines={1}>{[p && p.brands, showTime ? timeLabel(item.ts) : null].filter(Boolean).join(' · ')}</Text>
-          <View style={s.dots}><Dot C={C} s={s} status={h} label={t.halal} /><Dot C={C} s={s} status={k} label={t.kosher} /></View>
+          <View style={s.dots}>
+            <Dot C={C} s={s} status={h} label={t.halal} /><Dot C={C} s={s} status={k} label={t.kosher} />
+            {item.changed ? <View style={[s.dot, { backgroundColor: YELLOW }]}><Text style={[s.dotTxt, { color: '#101418' }]}>{t.changed}</Text></View> : null}
+          </View>
         </View>
       </Pressable>
       {onDelete && <Pressable onPress={onDelete} style={s.delBtn} accessibilityRole="button" accessibilityLabel={t.delete + ' ' + name} testID={'del-' + item.code} hitSlop={6}><Text style={s.delTxt}>✕</Text></Pressable>}
     </View>
   );
 }
+function Nudge({ s, t, text, onGo, onClose, testID }) {
+  return (
+    <View style={s.nudge} testID={testID}>
+      <Text style={s.nudgeTxt}>{text}</Text>
+      <View style={[s.row, { marginTop: 10 }]}>
+        <Pressable onPress={onGo} style={s.nudgeBtn} accessibilityRole="button"><Text style={s.nudgeBtnTxt}>{t.getPremium}</Text></Pressable>
+        <Pressable onPress={onClose} style={s.nudgeGhost} accessibilityRole="button"><Text style={s.nudgeGhostTxt}>{t.dismiss}</Text></Pressable>
+      </View>
+    </View>
+  );
+}
 
 // ——— Home ———
-function Home({ C, s, t, lang, rtl, strict, changeStrict, history, lookup, show, msg, busy, go }) {
+function Home(props) {
+  const { C, s, t, lang, rtl, brand, strict, overrides, premium, changeStrict, history, saved, scans, nudgeOff, setNudgeOff, adNudge, setAdNudge, lookup, show, msg, busy, go, needPremium } = props;
   const insets = useSafeAreaInsets();
   const [code, setCode] = useState('');
   const [ing, setIng] = useState('');
   const [pasteOpen, setPasteOpen] = useState(false);
   const current = LANGS.find(l => l.code === lang);
+  const changed = premium ? saved.filter(x => x.changed).length : 0;
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} keyboardShouldPersistTaps="handled">
         <View style={[s.hero, { paddingTop: insets.top + 14 }]}>
           <View style={s.heroTop}>
             <View style={s.brandRow}>
               <Image source={require('./assets/logo.png')} style={s.logo} />
               <Text style={s.word} accessibilityRole="header">halko</Text>
+              {premium ? <Badge s={s} t={t} /> : null}
             </View>
             <View style={s.heroBtns}>
-              <Pressable onPress={() => go('history', 'home')} style={s.pill} accessibilityRole="button" testID="history-btn" accessibilityLabel={t.history}>
-                <Text style={s.pillTxt}>{t.history}</Text>
-              </Pressable>
-              <Pressable onPress={() => go('language', 'home')} style={s.pill} accessibilityRole="button" testID="lang-btn" accessibilityLabel={t.language}>
-                <Text style={s.pillTxt}>{lang.toUpperCase()} ▾</Text>
-              </Pressable>
+              <Pressable onPress={() => go('history', 'home')} style={s.pill} accessibilityRole="button" testID="history-btn" accessibilityLabel={t.history}><Text style={s.pillTxt}>{t.history}</Text></Pressable>
+              <Pressable onPress={() => go('language', 'home')} style={s.pill} accessibilityRole="button" testID="lang-btn" accessibilityLabel={t.language}><Text style={s.pillTxt}>{lang.toUpperCase()} ▾</Text></Pressable>
             </View>
           </View>
           <Text style={s.tagline}>{t.tagline}</Text>
@@ -251,9 +388,25 @@ function Home({ C, s, t, lang, rtl, strict, changeStrict, history, lookup, show,
             <ScanGlyph />
             <Text style={s.scanTxt}>{t.scan}</Text>
           </Pressable>
+          <View style={[s.row, { marginTop: 10 }]}>
+            <Pressable style={s.heroAlt} onPress={() => needPremium(() => go('photo', 'home'), 'home')} accessibilityRole="button" testID="photo-btn">
+              <Text style={s.heroAltTxt} numberOfLines={1}>{t.photo}</Text>{!premium ? <Badge s={s} t={t} /> : null}
+            </Pressable>
+            <Pressable style={s.heroAlt} onPress={() => needPremium(() => go('saved', 'home'), 'home')} accessibilityRole="button" testID="saved-btn">
+              <Text style={s.heroAltTxt} numberOfLines={1}>{t.saved}</Text>{!premium ? <Badge s={s} t={t} /> : null}
+            </Pressable>
+          </View>
         </View>
 
         <View style={s.body}>
+          {changed > 0 && (
+            <Pressable onPress={() => go('saved', 'home')} style={[s.nudge, { backgroundColor: YELLOW }]} accessibilityRole="button" testID="changed-banner">
+              <Text style={[s.nudgeTxt, { color: '#101418' }]}>{t.changedBanner(changed)} ›</Text>
+            </Pressable>
+          )}
+          {!premium && adNudge && <Nudge s={s} t={t} text={t.removeAds} onGo={() => { setAdNudge(false); go('paywall', 'home'); }} onClose={() => setAdNudge(false)} testID="ad-nudge" />}
+          {!premium && !adNudge && scans >= 20 && !nudgeOff && <Nudge s={s} t={t} text={t.nudge20} onGo={() => go('paywall', 'home')} onClose={() => { setNudgeOff(true); store.set('hk-nudge20', true); }} testID="nudge20" />}
+
           <View style={s.card}>
             <Text style={s.label}>{t.code}</Text>
             <View style={s.row}>
@@ -264,7 +417,11 @@ function Home({ C, s, t, lang, rtl, strict, changeStrict, history, lookup, show,
               </Pressable>
             </View>
             {msg && <Text style={[s.msg, msg.err && { color: C.no }]} accessibilityLiveRegion="polite" testID="msg">{t[msg.k]}</Text>}
-
+            {msg && msg.photo && (
+              <Pressable onPress={() => needPremium(() => go('photo', 'home'), 'home')} style={[s.btn, { marginTop: 10, flexDirection: 'row', gap: 8 }]} accessibilityRole="button" testID="notfound-photo">
+                <Text style={s.btnTxt}>{t.notFoundPhoto}</Text>{!premium ? <Badge s={s} t={t} /> : null}
+              </Pressable>
+            )}
             <Pressable onPress={() => setPasteOpen(o => !o)} style={s.disclose} accessibilityRole="button" accessibilityState={{ expanded: pasteOpen }} testID="paste-toggle">
               <Text style={s.discloseTxt}>{pasteOpen ? '▾' : rtl ? '◂' : '▸'}  {t.paste}</Text>
             </Pressable>
@@ -281,15 +438,23 @@ function Home({ C, s, t, lang, rtl, strict, changeStrict, history, lookup, show,
               <Text style={s.h3}>{t.strict}</Text>
               <Text style={s.sub}>{t.strictSub}</Text>
             </View>
-            <Switch value={strict} onValueChange={changeStrict} trackColor={{ true: BRAND.teal, false: C.line }} thumbColor={strict ? BRAND.yellow : '#fff'} testID="strict" accessibilityLabel={t.strict} />
+            <Switch value={strict} onValueChange={changeStrict} trackColor={{ true: brand, false: C.line }} thumbColor={strict ? YELLOW : '#fff'} testID="strict" accessibilityLabel={t.strict} />
           </View>
+
+          {!premium && (
+            <Pressable onPress={() => go('paywall', 'home')} style={[s.premiumCard]} accessibilityRole="button" testID="premium-card">
+              <View style={{ flex: 1 }}>
+                <Text style={s.premiumCardTitle}>{t.premiumTitle}</Text>
+                <Text style={s.premiumCardSub}>{t.premiumSub}</Text>
+              </View>
+              <Text style={s.premiumCardGo}>{rtl ? '‹' : '›'}</Text>
+            </Pressable>
+          )}
 
           <Text style={s.section}>{t.try}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingEnd: 16 }}>
             {EXAMPLES.map(p => (
-              <Pressable key={p.code} style={s.chip} onPress={() => show(p)} accessibilityRole="button" testID={p.code}>
-                <Text style={s.chipTxt}>{p.product_name}</Text>
-              </Pressable>
+              <Pressable key={p.code} style={s.chip} onPress={() => show(p)} accessibilityRole="button" testID={p.code}><Text style={s.chipTxt}>{p.product_name}</Text></Pressable>
             ))}
           </ScrollView>
 
@@ -300,12 +465,17 @@ function Home({ C, s, t, lang, rtl, strict, changeStrict, history, lookup, show,
             </View>
             <View style={{ gap: 8 }}>
               {history.slice(0, 3).map(x => (
-                <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} item={x}
+                <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} overrides={overrides} item={x}
                   onOpen={() => (x.product ? show({ ...x.product, code: x.code }) : lookup(x.code))} />
               ))}
             </View>
           </>}
-          <Text style={[s.sub, { marginTop: 22, fontSize: 12 }]}>{current ? current.name : ''} · Halko 1.2</Text>
+
+          <View style={[s.row, { marginTop: 22, flexWrap: 'wrap' }]}>
+            <Pressable onPress={() => go('settings', 'home')} style={s.footLink} accessibilityRole="button" testID="settings-btn"><Text style={s.link}>{premium ? t.premiumTitle : t.getPremium} · {t.rules} · {t.theme}</Text></Pressable>
+          </View>
+          <BannerSlot s={s} t={t} premium={premium} />
+          <Text style={[s.sub, { marginTop: 14, fontSize: 12 }]}>{current ? current.name : ''} · Halko 1.3</Text>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -314,16 +484,16 @@ function Home({ C, s, t, lang, rtl, strict, changeStrict, history, lookup, show,
 
 // ——— History page ———
 const FILTERS = ['all', 'noH', 'noK', 'doubt', 'ok'];
-function History({ C, s, t, lang, rtl, strict, history, removeHistory, clearHistory, show, lookup, setScreen }) {
+function History({ C, s, t, lang, rtl, strict, overrides, premium, history, removeHistory, clearHistory, show, lookup, setScreen }) {
   const insets = useSafeAreaInsets();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
   const [confirm, setConfirm] = useState(false);
   const rows = useMemo(() => history.map(x => {
-    const r = x.product ? analyze(x.product, strict, lang) : null;
+    const r = x.product ? analyze(x.product, strict, lang, overrides) : null;
     return { x, h: r ? r.halal.status : x.h || 'unknown', k: r ? r.kosher.status : x.k || 'unknown',
       name: x.product ? productName(x.product, lang, t) : x.name || x.code, brand: (x.product && x.product.brands) || '' };
-  }), [history, strict, lang, t]);
+  }), [history, strict, lang, t, overrides]);
   const shown = rows.filter(r => {
     const needle = q.trim().toLowerCase();
     if (needle && !(`${r.name} ${r.brand} ${r.x.code}`.toLowerCase().includes(needle))) return false;
@@ -346,12 +516,8 @@ function History({ C, s, t, lang, rtl, strict, history, removeHistory, clearHist
           <Pressable onPress={() => setConfirm(true)} style={s.ghostBtn} accessibilityRole="button" testID="clear-all"><Text style={[s.ghostTxt, { color: C.no }]}>{t.clearAll}</Text></Pressable>) : null} />
         <Text style={s.pageTitle} accessibilityRole="header">{t.history}</Text>
         <Text style={[s.sub, { marginBottom: 12 }]}>{t.scans(history.length)}</Text>
-
         {history.length === 0 ? (
-          <View style={[s.card, s.empty]}>
-            <ScanGlyph size={48} color={C.mute} w={4} />
-            <Text style={[s.sub, { textAlign: 'center', marginTop: 14 }]}>{t.histEmpty}</Text>
-          </View>
+          <View style={[s.card, s.empty]}><ScanGlyph size={48} color={C.mute} w={4} /><Text style={[s.sub, { textAlign: 'center', marginTop: 14 }]}>{t.histEmpty}</Text></View>
         ) : <>
           <TextInput value={q} onChangeText={setQ} placeholder={t.search} placeholderTextColor={C.mute} style={[s.input, { marginBottom: 10 }]} testID="hist-search" accessibilityLabel={t.search} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingEnd: 16 }} style={{ marginBottom: 6, flexGrow: 0 }}>
@@ -367,7 +533,7 @@ function History({ C, s, t, lang, rtl, strict, history, removeHistory, clearHist
               <Text style={s.groupLabel}>{g.label}</Text>
               <View style={{ gap: 8 }}>
                 {g.items.map(({ x }) => (
-                  <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} item={x} showTime
+                  <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} overrides={overrides} item={x} showTime
                     onOpen={() => (x.product ? show({ ...x.product, code: x.code }, 'history') : lookup(x.code, 'history'))}
                     onDelete={() => removeHistory(x.code)} />
                 ))}
@@ -375,8 +541,8 @@ function History({ C, s, t, lang, rtl, strict, history, removeHistory, clearHist
             </View>
           ))}
         </>}
+        <BannerSlot s={s} t={t} premium={premium} />
       </ScrollView>
-
       {confirm && (
         <View style={s.overlay} testID="confirm">
           <View style={s.dialog}>
@@ -414,7 +580,7 @@ function LanguagePicker({ s, t, lang, rtl, changeLang, setScreen }) {
 }
 
 // ——— Camera scanner ———
-function Scanner({ s, t, lookup, setScreen }) {
+function Scanner({ t, brand, lookup, setScreen }) {
   const insets = useSafeAreaInsets();
   const [perm, requestPerm] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
@@ -431,8 +597,8 @@ function Scanner({ s, t, lookup, setScreen }) {
   );
   if (!perm) return <View style={sc.full} />;
   if (!perm.granted) return (
-    <View style={[sc.full, sc.center, { padding: 28, backgroundColor: BRAND.teal }]}>
-      <ScanGlyph size={64} color={BRAND.yellow} w={6} />
+    <View style={[sc.full, sc.center, { padding: 28, backgroundColor: brand }]}>
+      <ScanGlyph size={64} color={YELLOW} w={6} />
       <Text style={sc.ask}>{perm.canAskAgain ? t.camAsk : t.camDenied}</Text>
       {perm.canAskAgain
         ? <Pressable style={sc.allow} onPress={requestPerm} accessibilityRole="button" testID="cam-allow"><Text style={sc.allowTxt}>{t.camAllow}</Text></Pressable>
@@ -446,11 +612,11 @@ function Scanner({ s, t, lookup, setScreen }) {
         barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'] }}
         onBarcodeScanned={onScan} />
       <View style={[StyleSheet.absoluteFill, sc.center]} pointerEvents="none">
-        <ScanGlyph size={270} height={170} color={BRAND.yellow} w={6} />
+        <ScanGlyph size={270} height={170} color={YELLOW} w={6} />
         <Text style={sc.aim}>{t.aim}</Text>
       </View>
       {close}
-      <Pressable onPress={() => setTorch(v => !v)} style={[sc.round, sc.torch, { bottom: insets.bottom + 28 }, torch && { backgroundColor: BRAND.yellow }]}
+      <Pressable onPress={() => setTorch(v => !v)} style={[sc.round, sc.torch, { bottom: insets.bottom + 28 }, torch && { backgroundColor: YELLOW }]}
         accessibilityRole="switch" accessibilityState={{ checked: torch }} accessibilityLabel={t.torch} testID="torch">
         <Text style={[sc.torchTxt, torch && { color: '#101418' }]}>{t.torch}</Text>
       </Pressable>
@@ -466,21 +632,27 @@ const sc = StyleSheet.create({
   torch: { alignSelf: 'center', paddingHorizontal: 22, height: 50, borderRadius: 25 },
   torchTxt: { color: '#fff', fontWeight: '800', fontSize: 16 },
   ask: { color: '#fff', fontWeight: '700', fontSize: 18, textAlign: 'center', marginVertical: 22, lineHeight: 26 },
-  allow: { backgroundColor: BRAND.yellow, borderRadius: 14, paddingHorizontal: 22, minHeight: 52, justifyContent: 'center' },
+  allow: { backgroundColor: YELLOW, borderRadius: 14, paddingHorizontal: 22, minHeight: 52, justifyContent: 'center' },
   allowTxt: { fontWeight: '800', fontSize: 17, color: '#101418' }
 });
 
 // ——— Result ———
-function Result({ C, s, t, lang, rtl, strict, product: p, setScreen, lookup, go, returnTo }) {
+function Result(props) {
+  const { C, s, t, lang, rtl, strict, overrides, premium, product: p, leaveResult, lookup, go, returnTo, saved, list, toggleSaved, addToList, needPremium, flash } = props;
   const insets = useSafeAreaInsets();
-  const r = analyze(p, strict, lang);
+  const r = analyze(p, strict, lang, overrides);
   const raw = ingText(p, lang);
   const words = [...r.halal.reasons, ...r.kosher.reasons].filter(x => x.level > 0).map(x => x.word);
   const meta = [p.brands, !isLocal(p) ? p.code : '', /^demo/.test(p.code || '') ? t.sample : ''].filter(Boolean).join(' · ');
+  const origin = madeIn(p, t, lang);
   const [alts, setAlts] = useState(null);
   const [altErr, setAltErr] = useState(false);
   const altLabel = ['no', 'doubt'].includes(r.halal.status) ? 'en:halal' : 'en:kosher';
   const needAlt = ['no', 'doubt'].some(x => r.halal.status === x || r.kosher.status === x) && (p.categories_tags || []).length && !isLocal(p);
+  const isSaved = saved.some(x => x.code === p.code);
+  const name = productName(p, lang, t);
+  const inList = list.some(x => (p.code && !isLocal(p) && x.code === p.code) || x.text === name);
+  const back = returnTo === 'history' || returnTo === 'saved' ? returnTo : 'home';
   useEffect(() => { setAlts(null); setAltErr(false); }, [p.code]);
   const loadAlts = async () => {
     setAlts('loading'); setAltErr(false);
@@ -491,19 +663,33 @@ function Result({ C, s, t, lang, rtl, strict, product: p, setScreen, lookup, go,
 
   return (
     <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }}>
-      <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen(returnTo === 'history' ? 'history' : 'home')} right={
-        <Pressable onPress={() => go('scan', 'home')} style={s.againBtn} accessibilityRole="button" testID="scan-again"><ScanGlyph size={16} w={2.5} /><Text style={s.againTxt}>{t.scanAgain}</Text></Pressable>} />
+      <TopBar s={s} t={t} rtl={rtl} onBack={() => leaveResult(back)} right={
+        <Pressable onPress={() => leaveResult('scan')} style={s.againBtn} accessibilityRole="button" testID="scan-again"><ScanGlyph size={16} w={2.5} /><Text style={s.againTxt}>{t.scanAgain}</Text></Pressable>} />
 
       <View style={s.prod}>
         {p.image_front_small_url ? <Image source={{ uri: p.image_front_small_url }} style={s.prodImg} resizeMode="contain" /> : null}
         <View style={{ flex: 1 }}>
-          <Text style={s.prodName} testID="prod-name">{productName(p, lang, t)}</Text>
+          <Text style={s.prodName} testID="prod-name">{name}</Text>
           {meta ? <Text style={s.sub}>{meta}</Text> : null}
+          {origin ? <Text style={s.origin} testID="made-in">{origin.label}: <Text style={s.strong}>{origin.value}</Text></Text> : null}
         </View>
       </View>
 
+      {!/^demo/.test(p.code || '') ? (
+        <View style={[s.row, { marginBottom: 12 }]}>
+          {!isLocal(p) && (
+            <Pressable onPress={() => needPremium(() => { toggleSaved(p); flash(isSaved ? t.delete : t.savedDone); }, 'result')} style={[s.actBtn, isSaved && s.actOn]} accessibilityRole="button" accessibilityState={{ selected: isSaved }} testID="save-btn">
+              <Text style={[s.actTxt, isSaved && s.actTxtOn]}>{isSaved ? '★ ' + t.savedDone : '☆ ' + t.save}</Text>{!premium ? <Badge s={s} t={t} /> : null}
+            </Pressable>
+          )}
+          <Pressable onPress={() => needPremium(() => { if (!inList) { addToList(name, isLocal(p) ? null : p.code); flash(t.inList); } }, 'result')} style={[s.actBtn, inList && s.actOn]} accessibilityRole="button" testID="list-btn">
+            <Text style={[s.actTxt, inList && s.actTxtOn]}>{inList ? '✓ ' + t.inList : '+ ' + t.addToList}</Text>{!premium ? <Badge s={s} t={t} /> : null}
+          </Pressable>
+        </View>
+      ) : null}
+
       <Verdict C={C} s={s} t={t} k="h" v={r.halal} raw={raw} />
-      <Verdict C={C} s={s} t={t} k="k" v={r.kosher} raw={raw} />
+      <Verdict C={C} s={s} t={t} k="k" v={r.kosher} raw={raw} kosherType={r.kosherType} premium={premium} onLocked={() => go('paywall', 'result')} />
 
       <View style={[s.card, { marginTop: 12 }]}>
         <Text style={s.h3}>{t.ingr}</Text>
@@ -518,21 +704,28 @@ function Result({ C, s, t, lang, rtl, strict, product: p, setScreen, lookup, go,
         {altErr && <Text style={[s.msg, { color: C.no }]}>{t.netErr}</Text>}
         {Array.isArray(alts) && <>
           <Text style={s.section}>{t.altTitle} · {altLabel === 'en:halal' ? t.halal : t.kosher}</Text>
-          {alts.length ? <View style={{ gap: 8 }}>{alts.map(x => (
-            <Pressable key={x.code} style={s.altRow} onPress={() => lookup(x.code)} accessibilityRole="button">
+          {alts.length ? <View style={{ gap: 8 }}>{alts.slice(0, premium ? 6 : 1).map(x => (
+            <Pressable key={x.code} style={s.altRow} onPress={() => lookup(x.code)} accessibilityRole="button" testID={'alt-' + x.code}>
               <Text style={s.histName} numberOfLines={1}>{x.product_name}{x.brands ? ` · ${x.brands}` : ''}</Text>
               <Text style={[s.btnTxt, { color: C.mute }]}>{rtl ? '‹' : '›'}</Text>
             </Pressable>
-          ))}</View> : <Text style={s.sub}>{t.altNone}</Text>}
+          ))}
+            {!premium && alts.length > 1 && (
+              <Pressable onPress={() => go('paywall', 'result')} style={[s.altRow, { justifyContent: 'center', gap: 8 }]} accessibilityRole="button" testID="alts-more">
+                <Text style={[s.btnTxt]}>+{alts.length - 1}</Text><Badge s={s} t={t} />
+              </Pressable>
+            )}
+          </View> : <Text style={s.sub}>{t.altNone}</Text>}
         </>}
       </View> : null}
 
       <Text style={[s.sub, { marginTop: 18, fontSize: 13 }]}>{t.disclaimer}</Text>
+      <BannerSlot s={s} t={t} premium={premium} />
     </ScrollView>
   );
 }
 
-function Verdict({ C, s, t, k, v, raw }) {
+function Verdict({ C, s, t, k, v, raw, kosherType, premium, onLocked }) {
   const label = k === 'h' ? t.halal : t.kosher;
   const st = (k === 'k' && t.stK[v.status]) || t.st[v.status];
   const color = C[v.status], bg = C[v.status + 'b'];
@@ -543,6 +736,9 @@ function Verdict({ C, s, t, k, v, raw }) {
       <Text style={s.vLabel}>{label}</Text>
       <Text style={[s.vStatus, { color }]}>{st}</Text>
       {hint && <Text style={s.sub}>{hint}</Text>}
+      {k === 'k' && kosherType && kosherType !== 'unknown' ? (premium
+        ? <Text style={s.kType} testID="kosher-type">{t.kType}: <Text style={s.strong}>{t.kTypes[kosherType]}</Text></Text>
+        : <Pressable onPress={onLocked} style={s.kLocked} accessibilityRole="button" testID="kosher-type-locked"><Text style={s.kLockedTxt}>🔒 {t.kLocked}</Text></Pressable>) : null}
       {v.status !== 'unknown' && v.reasons.map((x, i) => (
         <View key={i} style={s.reason}>
           <View style={[s.badge, { backgroundColor: x.level === 2 ? C.no : x.level === 1 ? C.doubt : C.ok }]}>
@@ -555,15 +751,249 @@ function Verdict({ C, s, t, k, v, raw }) {
   );
 }
 
-// Styles depend on theme, text direction, and whether Manrope loaded.
+// ——— Paywall ———
+const PLAN_ORDER = ['yearly', 'monthly', 'lifetime', 'family'];
+function Paywall({ C, s, t, brand, premium, setPremium, changePremiumTest, setScreen, returnTo, flash }) {
+  const insets = useSafeAreaInsets();
+  const [info, setInfo] = useState(null);
+  const [sel, setSel] = useState('yearly');
+  const [working, setWorking] = useState(false);
+  useEffect(() => { getPlans().then(setInfo); }, []);
+  const back = () => setScreen(['result', 'settings', 'saved', 'rules', 'photo'].includes(returnTo) ? returnTo : 'home');
+  const plans = info ? [...info.plans].sort((a, b) => PLAN_ORDER.indexOf(a.id) - PLAN_ORDER.indexOf(b.id)) : [];
+  const plan = plans.find(p => p.id === sel) || plans[0];
+  const sub = p => p.id === 'yearly' ? `${t.perYear} · ${t.saveP(CONFIG.yearlySavingPercent)}` : p.id === 'monthly' ? t.perMonth : p.id === 'lifetime' ? t.once : t.familySub;
+  const purchase = async () => {
+    if (!plan) return;
+    setWorking(true);
+    const res = await buy(plan);
+    setWorking(false);
+    if (res === 'ok') { setPremium(true); flash(t.welcome); back(); }
+    else if (res === 'test') { changePremiumTest(true); flash(t.welcome); back(); }
+    else if (res === 'error') flash(t.buyErr);
+  };
+  const doRestore = async () => {
+    setWorking(true); const r = await restore(); setWorking(false);
+    if (r) { setPremium(true); flash(t.restored); back(); } else flash(t.nothingRestore);
+  };
+  return (
+    <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 28 }}>
+      <View style={[s.payHero, { paddingTop: insets.top + 10 }]}>
+        <Pressable onPress={back} style={s.payClose} accessibilityRole="button" accessibilityLabel={t.close} testID="paywall-close"><Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>✕</Text></Pressable>
+        <Text style={s.payTitle} accessibilityRole="header">{t.premiumTitle}</Text>
+        <Text style={s.paySub}>{premium ? t.premiumActive : t.premiumSub}</Text>
+      </View>
+      <View style={s.body}>
+        {info && info.test && <Text style={s.testMode} testID="test-mode">{t.testMode}</Text>}
+        {info && info.promo ? <View style={[s.nudge, { backgroundColor: YELLOW }]}><Text style={[s.nudgeTxt, { color: '#101418' }]}>{info.promo}</Text></View> : null}
+        <View style={[s.card, { gap: 10 }]}>
+          {Object.keys(t.benefits).map(k => <Text key={k} style={s.benefit}><Text style={{ color: C.ok, fontWeight: '800' }}>✓  </Text>{t.benefits[k]}</Text>)}
+        </View>
+        {!premium && <>
+          {!info && <ActivityIndicator color={C.ink} style={{ marginTop: 20 }} />}
+          <View style={{ gap: 10, marginTop: 14 }} accessibilityRole="radiogroup">
+            {plans.map(p => (
+              <Pressable key={p.id} onPress={() => setSel(p.id)} style={[s.plan, sel === p.id && { borderColor: brand, borderWidth: 2.5 }]} accessibilityRole="radio" accessibilityState={{ selected: sel === p.id }} testID={'plan-' + p.id}>
+                <View style={[s.radio, sel === p.id && { borderColor: brand }]}>{sel === p.id ? <View style={[s.radioDot, { backgroundColor: brand }]} /> : null}</View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.planName}>{t.plans[p.id]}{p.trial ? <Text style={s.planTrial}>  {t.trial(CONFIG.trialDays)}</Text> : null}</Text>
+                  <Text style={s.sub}>{sub(p)}</Text>
+                </View>
+                <Text style={s.planPrice}>{p.price}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable onPress={purchase} disabled={working || !plan} style={({ pressed }) => [s.scanBtn, { marginTop: 16 }, pressed && { opacity: 0.85 }]} accessibilityRole="button" testID="buy-btn">
+            {working ? <ActivityIndicator color="#101418" /> : <Text style={s.scanTxt}>{plan && plan.trial ? t.ctaTrial : t.cta}</Text>}
+          </Pressable>
+          <Pressable onPress={doRestore} style={{ alignSelf: 'center', padding: 12 }} accessibilityRole="button" testID="restore-btn"><Text style={s.link}>{t.restore}</Text></Pressable>
+          <Text style={[s.sub, { fontSize: 12, textAlign: 'center' }]}>{t.cancelAnytime}</Text>
+        </>}
+      </View>
+    </ScrollView>
+  );
+}
+
+// ——— Photo of ingredients (Premium) ———
+function Photo({ C, s, t, rtl, show, setScreen }) {
+  const insets = useSafeAreaInsets();
+  const [state, setState] = useState({ busy: false, text: '', err: null });
+  const run = async src => {
+    setState({ busy: true, text: '', err: null });
+    const r = await photoToText(src);
+    if (r.text) setState({ busy: false, text: r.text, err: null });
+    else setState({ busy: false, text: '', err: r.error === 'cancelled' ? null : r.error === 'permission' ? t.photoPerm : r.error === 'unsupported' ? t.photoWeb : t.readFail });
+  };
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }} keyboardShouldPersistTaps="handled">
+        <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen('home')} />
+        <Text style={s.pageTitle} accessibilityRole="header">{t.photoTitle}</Text>
+        <Text style={[s.sub, { marginTop: 6, marginBottom: 14 }]}>{t.photoHelp}</Text>
+        {!OCR_AVAILABLE && <Text style={s.testMode} testID="photo-web">{t.photoWeb}</Text>}
+        <Pressable onPress={() => run('camera')} disabled={state.busy || !OCR_AVAILABLE} style={[s.scanBtn, !OCR_AVAILABLE && { opacity: 0.5 }]} accessibilityRole="button" testID="take-photo">
+          <ScanGlyph /><Text style={s.scanTxt}>{t.takePhoto}</Text>
+        </Pressable>
+        <Pressable onPress={() => run('library')} disabled={state.busy || !OCR_AVAILABLE} style={[s.btn, { marginTop: 10 }, !OCR_AVAILABLE && { opacity: 0.5 }]} accessibilityRole="button" testID="from-gallery">
+          <Text style={s.btnTxt}>{t.fromGallery}</Text>
+        </Pressable>
+        {state.busy && <View style={[s.row, { marginTop: 16, alignItems: 'center' }]}><ActivityIndicator color={C.ink} /><Text style={s.msg}>{t.reading}</Text></View>}
+        {state.err && <Text style={[s.msg, { color: C.no }]} testID="photo-err">{state.err}</Text>}
+        {state.text ? <View style={[s.card, { marginTop: 16 }]}>
+          <Text style={s.label}>{t.readCheck}</Text>
+          <TextInput value={state.text} onChangeText={v => setState(x => ({ ...x, text: v }))} multiline style={[s.input, s.area, { minHeight: 160 }]} testID="photo-text" />
+          <Pressable style={[s.btn, { marginTop: 10 }]} onPress={() => state.text.trim() && show({ code: 'typed', ingredients_text: state.text.trim() })} accessibilityRole="button" testID="photo-check">
+            <Text style={s.btnTxt}>{t.checkIng}</Text>
+          </Pressable>
+        </View> : null}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+// ——— Saved products & shopping list (Premium) ———
+function Saved(props) {
+  const { C, s, t, lang, rtl, strict, overrides, saved, setSaved, persistSaved, list, setList, persistList, addToList, show, setScreen } = props;
+  const insets = useSafeAreaInsets();
+  const [tab, setTab] = useState('saved');
+  const [item, setItem] = useState('');
+  const add = () => { if (item.trim()) { addToList(item.trim()); setItem(''); } };
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }} keyboardShouldPersistTaps="handled">
+        <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen('home')} />
+        <Text style={s.pageTitle} accessibilityRole="header">{t.saved}</Text>
+        <View style={[s.seg, { marginVertical: 12 }]}>
+          {['saved', 'list'].map(k => (
+            <Pressable key={k} onPress={() => setTab(k)} style={[s.segBtn, tab === k && s.segOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} testID={'tab-' + k}>
+              <Text style={[s.segTxt, tab === k && s.segTxtOn]}>{k === 'saved' ? `${t.savedDone} (${saved.length})` : `${t.list} (${list.filter(x => !x.done).length})`}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {tab === 'saved' ? (saved.length ? <View style={{ gap: 8 }}>
+          {saved.map(x => <HistoryRow key={x.code} C={C} s={s} t={t} lang={lang} strict={strict} overrides={overrides} item={x}
+            onOpen={() => show({ ...x.product, code: x.code }, 'saved')} onDelete={() => setSaved(cur => persistSaved(cur.filter(y => y.code !== x.code)))} />)}
+        </View> : <Text style={s.sub} testID="saved-empty">{t.savedEmpty}</Text>) : <>
+          <View style={s.row}>
+            <TextInput value={item} onChangeText={setItem} placeholder={t.listPh} placeholderTextColor={C.mute} style={[s.input, { flex: 1 }]} onSubmitEditing={add} returnKeyType="done" testID="list-input" />
+            <Pressable onPress={add} style={s.btn} accessibilityRole="button" testID="list-add"><Text style={s.btnTxt}>{t.add}</Text></Pressable>
+          </View>
+          {!list.length && <Text style={[s.sub, { marginTop: 14 }]} testID="list-empty">{t.listEmpty}</Text>}
+          <View style={{ gap: 8, marginTop: 12 }}>
+            {list.map(x => (
+              <View key={x.id} style={s.histRow}>
+                <Pressable onPress={() => setList(cur => persistList(cur.map(y => y.id === x.id ? { ...y, done: !y.done } : y)))} style={[s.histMain, { minHeight: 52 }]} accessibilityRole="checkbox" accessibilityState={{ checked: x.done }} testID={'li-' + x.text}>
+                  <View style={[s.check, x.done && { backgroundColor: C.ok, borderColor: C.ok }]}>{x.done ? <Text style={{ color: '#fff', fontWeight: '800' }}>✓</Text> : null}</View>
+                  <Text style={[s.histName, x.done && { textDecorationLine: 'line-through', color: C.mute }]}>{x.text}</Text>
+                </Pressable>
+                <Pressable onPress={() => setList(cur => persistList(cur.filter(y => y.id !== x.id)))} style={s.delBtn} accessibilityRole="button" accessibilityLabel={t.delete}><Text style={s.delTxt}>✕</Text></Pressable>
+              </View>
+            ))}
+          </View>
+          {list.some(x => x.done) && <Pressable onPress={() => setList(cur => persistList(cur.filter(y => !y.done)))} style={{ alignSelf: 'flex-start', paddingVertical: 12 }} accessibilityRole="button" testID="clear-checked"><Text style={s.link}>{t.clearChecked}</Text></Pressable>}
+        </>}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+// ——— My rules (Premium) ———
+const CHOICES = ['default', 'ok', 'no'];
+function Rules({ C, s, t, rtl, brand, rules, changeRules, setScreen }) {
+  const insets = useSafeAreaInsets();
+  const set = (id, key, v) => {
+    const next = { ...rules, [id]: { ...(rules[id] || {}) } };
+    if (v === 'default') delete next[id][key]; else next[id][key] = v;
+    if (!Object.keys(next[id]).length) delete next[id];
+    changeRules(next);
+  };
+  const label = v => (v === 'ok' ? t.ruleAllow : v === 'no' ? t.ruleAvoid : t.ruleDefault);
+  return (
+    <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }}>
+      <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen('settings')} right={Object.keys(rules).length ? (
+        <Pressable onPress={() => changeRules({})} style={s.ghostBtn} accessibilityRole="button" testID="rules-reset"><Text style={[s.ghostTxt, { color: C.no }]}>{t.resetRules}</Text></Pressable>) : null} />
+      <Text style={s.pageTitle} accessibilityRole="header">{t.rules}</Text>
+      <Text style={[s.sub, { marginTop: 6, marginBottom: 12 }]}>{t.rulesSub}</Text>
+      <View style={{ gap: 10 }}>
+        {HK.DEBATED.map(id => (
+          <View key={id} style={s.card} testID={'rule-' + id}>
+            <Text style={[s.h3, { marginBottom: 8 }]}>{t.reasons[id]}</Text>
+            {['h', 'k'].map(key => {
+              const cur = (rules[id] && rules[id][key]) || 'default';
+              return (
+                <View key={key} style={s.ruleRow}>
+                  <Text style={[s.sub, { width: 70 }]}>{key === 'h' ? t.halal : t.kosher}</Text>
+                  <View style={[s.seg, { flex: 1 }]}>
+                    {CHOICES.map(v => (
+                      <Pressable key={v} onPress={() => set(id, key, v)} style={[s.segBtn, cur === v && { backgroundColor: v === 'no' ? C.no : v === 'ok' ? C.ok : brand }]}
+                        accessibilityRole="radio" accessibilityState={{ selected: cur === v }} testID={`rule-${id}-${key}-${v}`}>
+                        <Text style={[s.segTxt, cur === v && { color: '#fff' }]} numberOfLines={1}>{label(v)}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+// ——— Premium & settings ———
+function Settings({ C, s, t, rtl, premium, theme, changeTheme, changePremiumTest, setPremium, go, setScreen, flash, needPremium }) {
+  const insets = useSafeAreaInsets();
+  const [busy, setBusy] = useState(false);
+  const doRestore = async () => { setBusy(true); const r = await restore(); setBusy(false); if (r) { setPremium(true); flash(t.restored); } else flash(t.nothingRestore); };
+  return (
+    <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }}>
+      <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen('home')} />
+      <Text style={s.pageTitle} accessibilityRole="header">{t.premiumTitle}</Text>
+      <View style={[s.card, { marginTop: 12 }]}>
+        <Text style={s.h3}>{premium ? t.premiumActive : t.premiumSub}</Text>
+        {!premium && <Pressable onPress={() => go('paywall', 'settings')} style={[s.scanBtn, { marginTop: 12, minHeight: 50 }]} accessibilityRole="button" testID="settings-get"><Text style={s.scanTxt}>{t.getPremium}</Text></Pressable>}
+      </View>
+
+      <Pressable onPress={() => needPremium(() => go('rules', 'settings'), 'settings')} style={[s.card, s.setRow, { marginTop: 10 }]} accessibilityRole="button" testID="rules-btn">
+        <View style={{ flex: 1 }}><Text style={s.h3}>{t.rules}</Text><Text style={s.sub} numberOfLines={2}>{t.rulesSub}</Text></View>
+        {!premium ? <Badge s={s} t={t} /> : <Text style={s.btnTxt}>{rtl ? '‹' : '›'}</Text>}
+      </Pressable>
+
+      <View style={[s.card, { marginTop: 10 }]}>
+        <View style={[s.row, { alignItems: 'center', marginBottom: 10 }]}><Text style={[s.h3, { flex: 1 }]}>{t.theme}</Text>{!premium ? <Badge s={s} t={t} /> : null}</View>
+        <View style={[s.row, { flexWrap: 'wrap' }]}>
+          {Object.keys(THEME_COLORS).map(k => (
+            <Pressable key={k} onPress={() => needPremium(() => changeTheme(k), 'settings')} style={[s.themeChip, (premium ? theme : 'teal') === k && { borderColor: C.ink }]} accessibilityRole="radio" accessibilityState={{ selected: theme === k }} testID={'theme-' + k}>
+              <View style={[s.swatch, { backgroundColor: THEME_COLORS[k] }]} /><Text style={s.chipTxt}>{t.themeNames[k]}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      {canShowPrivacyOptions() && <Pressable onPress={showPrivacyOptions} style={[s.card, s.setRow, { marginTop: 10 }]} accessibilityRole="button"><Text style={[s.h3, { flex: 1 }]}>{t.privacyAds}</Text><Text style={s.btnTxt}>{rtl ? '‹' : '›'}</Text></Pressable>}
+
+      <Pressable onPress={doRestore} disabled={busy} style={{ alignSelf: 'flex-start', paddingVertical: 14 }} accessibilityRole="button" testID="settings-restore"><Text style={s.link}>{t.restore}</Text></Pressable>
+
+      {TEST_MODE && (
+        <View style={[s.card, s.setRow, { borderStyle: 'dashed' }]}>
+          <View style={{ flex: 1 }}><Text style={s.h3}>Test Premium</Text><Text style={s.sub}>{t.testMode}</Text></View>
+          <Switch value={premium} onValueChange={changePremiumTest} testID="test-premium" />
+        </View>
+      )}
+    </ScrollView>
+  );
+}
+
+// Styles depend on theme, text direction, whether Manrope loaded, and the brand colour (Premium themes).
 // Arabic and Hebrew use the phone's own font (Manrope has no Arabic/Hebrew letters).
-function makeStyles(C, rtl, manrope) {
+function makeStyles(C, rtl, manrope, brand) {
   const useBrandFont = manrope && !rtl;
   const f = w => (useBrandFont ? { fontFamily: w === 'x' ? 'Manrope_800ExtraBold' : w === 'b' ? 'Manrope_700Bold' : 'Manrope_500Medium' }
     : { fontWeight: w === 'x' ? '800' : w === 'b' ? '700' : '400' });
   const tx = { textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' };
   return StyleSheet.create({
-    hero: { backgroundColor: BRAND.teal, paddingHorizontal: 20, paddingBottom: 24, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
+    hero: { backgroundColor: brand, paddingHorizontal: 20, paddingBottom: 20, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
     heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     heroBtns: { flexDirection: 'row', gap: 6 },
@@ -571,9 +1001,13 @@ function makeStyles(C, rtl, manrope) {
     word: { color: '#fff', fontFamily: manrope ? 'Manrope_800ExtraBold' : undefined, fontWeight: manrope ? undefined : '800', fontSize: 30, letterSpacing: -0.5 },
     pill: { minHeight: 38, borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: 'rgba(255,255,255,.14)' },
     pillTxt: { color: '#fff', fontSize: 14, ...f('b') },
-    tagline: { color: '#fff', fontSize: 32, lineHeight: rtl ? 44 : 36, marginTop: 26, marginBottom: 22, letterSpacing: rtl ? 0 : -0.6, ...f('x'), ...tx },
-    scanBtn: { backgroundColor: BRAND.yellow, borderRadius: 16, minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
+    tagline: { color: '#fff', fontSize: 32, lineHeight: rtl ? 44 : 36, marginTop: 22, marginBottom: 20, letterSpacing: rtl ? 0 : -0.6, ...f('x'), ...tx },
+    scanBtn: { backgroundColor: YELLOW, borderRadius: 16, minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 16 },
     scanTxt: { fontSize: 18, color: '#101418', ...f('x') },
+    heroAlt: { flex: 1, minHeight: 46, borderRadius: 14, backgroundColor: 'rgba(255,255,255,.12)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10 },
+    heroAltTxt: { color: '#fff', fontSize: 14, flexShrink: 1, ...f('b') },
+    pBadge: { backgroundColor: YELLOW, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 },
+    pBadgeTxt: { color: '#101418', fontSize: 9, fontWeight: '800', letterSpacing: 0.3 },
     body: { paddingHorizontal: 16, paddingTop: 16 },
     card: { backgroundColor: C.card, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: C.line },
     label: { color: C.mute, fontSize: 14, marginBottom: 8, ...f('b'), ...tx },
@@ -591,8 +1025,10 @@ function makeStyles(C, rtl, manrope) {
     section: { color: C.ink, fontSize: 18, marginTop: 22, marginBottom: 10, ...f('x'), ...tx },
     sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 22, marginBottom: 10 },
     link: { color: C.ink, fontSize: 15, textDecorationLine: 'underline', ...f('b') },
-    chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 12, minHeight: 42, paddingHorizontal: 14, justifyContent: 'center' },
-    chipOn: { backgroundColor: BRAND.teal, borderColor: BRAND.teal },
+    smallLink: { color: C.mute, fontSize: 12, textDecorationLine: 'underline', ...f('m') },
+    footLink: { paddingVertical: 6 },
+    chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 12, minHeight: 42, paddingHorizontal: 14, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 8 },
+    chipOn: { backgroundColor: brand, borderColor: brand },
     chipTxt: { color: C.ink, fontSize: 14, ...f('b') },
     chipTxtOn: { color: '#fff' },
     histRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14 },
@@ -600,11 +1036,12 @@ function makeStyles(C, rtl, manrope) {
     thumb: { width: 46, height: 46, borderRadius: 10, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
     thumbEmpty: { backgroundColor: C.field, alignItems: 'center', justifyContent: 'center' },
     histName: { color: C.ink, fontSize: 15, flex: 1, ...f('b'), ...tx },
-    dots: { flexDirection: 'row', gap: 6, marginTop: 4 },
+    dots: { flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' },
     dot: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
     dotTxt: { color: '#fff', fontSize: 12, ...f('b') },
     delBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginEnd: 4 },
     delTxt: { color: C.mute, fontSize: 16, fontWeight: '700' },
+    check: { width: 26, height: 26, borderRadius: 7, borderWidth: 2, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
     groupLabel: { color: C.mute, fontSize: 13, marginTop: 16, marginBottom: 8, ...f('x'), ...tx },
     empty: { alignItems: 'center', paddingVertical: 36, marginTop: 8 },
     pageTitle: { color: C.ink, fontSize: 30, lineHeight: rtl ? 40 : 34, ...f('x'), ...tx },
@@ -620,20 +1057,63 @@ function makeStyles(C, rtl, manrope) {
     topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, minHeight: 44 },
     backBtn: { minHeight: 44, justifyContent: 'center', paddingEnd: 12 },
     backTxt: { color: C.ink, fontSize: 17, ...f('b') },
-    againBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: BRAND.yellow, borderRadius: 12, minHeight: 40, paddingHorizontal: 14 },
+    againBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: YELLOW, borderRadius: 12, minHeight: 40, paddingHorizontal: 14 },
     againTxt: { color: '#101418', fontSize: 14, ...f('x') },
-    prod: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 14 },
+    prod: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 12 },
     prodImg: { width: 72, height: 72, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
     prodName: { color: C.ink, fontSize: 24, lineHeight: 30, ...f('x'), ...tx },
+    origin: { color: C.ink, fontSize: 14, marginTop: 4, ...f('m'), ...tx },
+    actBtn: { flex: 1, minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10 },
+    actOn: { backgroundColor: brand, borderColor: brand },
+    actTxt: { color: C.ink, fontSize: 14, ...f('b') },
+    actTxtOn: { color: '#fff' },
     verdict: { borderRadius: 18, borderWidth: 2, padding: 16, marginBottom: 12 },
     vLabel: { color: C.mute, fontSize: 14, ...f('b'), ...tx },
     vStatus: { fontSize: 28, lineHeight: rtl ? 40 : 32, marginTop: 2, marginBottom: 8, ...f('x'), ...tx },
+    kType: { color: C.ink, fontSize: 15, marginBottom: 6, ...f('m'), ...tx },
+    kLocked: { alignSelf: 'flex-start', borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 6 },
+    kLockedTxt: { color: C.ink, fontSize: 13, ...f('b') },
     reason: { flexDirection: 'row', gap: 8, paddingVertical: 9, borderTopWidth: 1, borderTopColor: C.line, alignItems: 'flex-start' },
     badge: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
     badgeTxt: { color: '#fff', fontSize: 12, fontWeight: '800' },
     reasonTxt: { flex: 1, color: C.ink, fontSize: 15, lineHeight: rtl ? 23 : 21, ...f('m'), ...tx },
     strong: { ...f('x') },
     ingr: { color: C.ink, fontSize: 15, lineHeight: 23, marginTop: 4, ...f('m'), textAlign: 'left', writingDirection: 'ltr' },
-    mark: { backgroundColor: BRAND.yellow, color: '#101418', ...f('b') }
+    mark: { backgroundColor: YELLOW, color: '#101418', ...f('b') },
+    nudge: { backgroundColor: brand, borderRadius: 16, padding: 14, marginBottom: 12 },
+    nudgeTxt: { color: '#fff', fontSize: 15, lineHeight: 21, ...f('b'), ...tx },
+    nudgeBtn: { backgroundColor: YELLOW, borderRadius: 10, minHeight: 40, paddingHorizontal: 14, justifyContent: 'center' },
+    nudgeBtnTxt: { color: '#101418', fontSize: 14, ...f('x') },
+    nudgeGhost: { minHeight: 40, paddingHorizontal: 10, justifyContent: 'center' },
+    nudgeGhostTxt: { color: '#fff', fontSize: 14, ...f('b') },
+    premiumCard: { marginTop: 12, borderRadius: 18, padding: 16, backgroundColor: brand, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    premiumCardTitle: { color: YELLOW, fontSize: 18, ...f('x'), ...tx },
+    premiumCardSub: { color: '#fff', fontSize: 14, marginTop: 2, ...f('m'), ...tx },
+    premiumCardGo: { color: YELLOW, fontSize: 28, fontWeight: '800' },
+    payHero: { backgroundColor: brand, paddingHorizontal: 20, paddingBottom: 26, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
+    payClose: { alignSelf: 'flex-end', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    payTitle: { color: YELLOW, fontSize: 34, lineHeight: rtl ? 46 : 38, ...f('x'), ...tx },
+    paySub: { color: '#fff', fontSize: 16, marginTop: 6, ...f('m'), ...tx },
+    benefit: { color: C.ink, fontSize: 15, lineHeight: 21, ...f('m'), ...tx },
+    plan: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14, minHeight: 66 },
+    radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+    radioDot: { width: 11, height: 11, borderRadius: 6 },
+    planName: { color: C.ink, fontSize: 16, ...f('x'), ...tx },
+    planTrial: { color: C.ok, fontSize: 13, ...f('b') },
+    planPrice: { color: C.ink, fontSize: 17, ...f('x') },
+    testMode: { backgroundColor: C.doubtb, color: C.doubt, borderRadius: 10, padding: 10, marginBottom: 12, fontSize: 13, ...f('b'), ...tx },
+    seg: { flexDirection: 'row', backgroundColor: C.field, borderRadius: 12, padding: 3, borderWidth: 1, borderColor: C.line },
+    segBtn: { minHeight: 38, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, flex: 1 },
+    segOn: { backgroundColor: brand },
+    segTxt: { color: C.ink, fontSize: 13, ...f('b') },
+    segTxtOn: { color: '#fff' },
+    ruleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
+    setRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    themeChip: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 2, borderColor: C.line, borderRadius: 12, paddingHorizontal: 10, minHeight: 42 },
+    swatch: { width: 22, height: 22, borderRadius: 11 },
+    toast: { position: 'absolute', bottom: 40, alignSelf: 'center', backgroundColor: '#101418', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12, maxWidth: '90%' },
+    toastTxt: { color: '#fff', fontSize: 15, textAlign: 'center', ...f('b') },
+    adOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#20262a', alignItems: 'center', justifyContent: 'center', padding: 30 },
+    adClose: { position: 'absolute', top: 40, right: 20, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,.2)', alignItems: 'center', justifyContent: 'center' }
   });
 }
