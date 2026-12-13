@@ -25,6 +25,8 @@ Android and iPhone app (Expo / React Native). Scan a food barcode, get a halal v
 Every push to `main` builds an installable APK with GitHub Actions (`.github/workflows/build-android.yml`):
 **Actions → Build Android app → latest run → Artifacts → Halko-android**.
 
+The newest APK is also saved on the `apk` branch of this repo (one file, replaced on every build).
+
 To make a release with the APK attached: `git tag v1.0.0 && git push --tags` — the APK appears under **Releases**.
 
 This APK is signed with a test key: fine for installing on your own phones and testers' phones, not for Google Play (use `eas build` below for store builds).
