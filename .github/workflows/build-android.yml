@@ -1,0 +1,67 @@
+name: Build Android app
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test halal & kosher rules
+        run: npm test
+
+      - name: Check the JavaScript bundle compiles
+        run: npx expo export --platform android --output-dir /tmp/bundle-check
+        env: { CI: 1 }
+
+      - name: Generate the native Android project
+        run: npx expo prebuild --platform android --no-install
+        env: { CI: 1 }
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Name the APK
+        run: |
+          VERSION=$(node -p "require('./app.json').expo.version")
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/Halko-${VERSION}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Halko-android
+          path: out/*.apk
+          retention-days: 30
+
+      - name: Attach APK to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.apk
+          generate_release_notes: true

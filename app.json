@@ -1,24 +1,33 @@
 {
   "expo": {
-    "name": "halko",
+    "name": "Halko",
     "slug": "halko",
+    "scheme": "halko",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0f3d3a",
     "ios": {
-      "supportsTablet": true
+      "bundleIdentifier": "com.halko.app",
+      "supportsTablet": false,
+      "infoPlist": { "NSCameraUsageDescription": "Halko uses the camera to scan product barcodes." }
     },
     "android": {
+      "package": "com.halko.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0f3d3a",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "permissions": ["android.permission.CAMERA"]
     },
-    "web": {
-      "favicon": "./assets/favicon.png"
-    }
+    "web": { "favicon": "./assets/favicon.png" },
+    "plugins": [
+      ["expo-camera", { "cameraPermission": "Halko uses the camera to scan product barcodes.", "microphonePermission": false, "recordAudioAndroid": false, "barcodeScannerEnabled": true }],
+      ["expo-splash-screen", { "image": "./assets/splash-icon.png", "imageWidth": 200, "resizeMode": "contain", "backgroundColor": "#0f3d3a" }],
+      "expo-font"
+    ]
   }
 }
