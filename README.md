@@ -1,6 +1,10 @@
 # Halko — Halal & kosher, in one scan
 
-Android and iPhone app (Expo / React Native). Scan a food barcode, get a halal verdict and a kosher verdict, and see exactly which ingredient decided each one. English and French.
+Android and iPhone app (Expo / React Native). Scan a food barcode, get a halal verdict and a kosher verdict, and see exactly which ingredient decided each one.
+
+**Languages:** English, Français, العربية, Español, Deutsch, Türkçe, Bahasa Indonesia, עברית (Arabic and Hebrew lay out right-to-left). The app starts in the phone's language and can be switched from the home screen.
+
+**History:** every scanned product is saved on the phone (up to 200), with search, filters (not halal / not kosher / doubtful / no issues), dates, delete and clear-all. Saved products re-open offline and are re-checked with the current settings.
 
 ## What's inside
 
@@ -8,8 +12,9 @@ Android and iPhone app (Expo / React Native). Scan a food barcode, get a halal v
 | --- | --- |
 | `App.js` | The app: home, camera scanner, result screens |
 | `src/engine.js` | Halal & kosher rules (ingredients, E-numbers, certification labels, strict mode) |
-| `src/engine.test.js` | 30 rule tests — run `npm test` |
-| `src/i18n.js` | All English and French text, plus 6 offline example products |
+| `src/engine.test.js` | 30 rule tests |
+| `src/i18n.test.js` | Checks every language has every text and every verdict reason — `npm test` runs both |
+| `src/i18n.js` | All app text in 8 languages, plus 6 offline example products |
 | `src/api.js` | Open Food Facts lookups (product + certified alternatives) |
 | `assets/` | App icon, Android adaptive icon, splash screen |
 | `brand/` | Brand sheet, logo SVG, and the script that draws the icons |
@@ -54,3 +59,7 @@ Both stores require a **privacy policy URL**. Halko stores scan history and sett
 ## Important
 
 Verdicts are guidance from ingredient lists, not religious rulings or certification. Have the rules in `src/engine.js` reviewed by someone qualified in halal and kashrut before charging for the app. Product data comes from Open Food Facts (open data, ODbL licence — credit them in the app and store listing, as the result screen already does).
+
+## Add a language
+
+Copy the `en` block in `src/i18n.js`, translate it, add the code to `LANGS` (with `rtl: true` for right-to-left scripts), and run `npm test` — it fails until every text is translated.

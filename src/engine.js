@@ -190,7 +190,7 @@
         if (h.area === 'traces' && lvl === NO) lvl = DOUBT;
         const k = h.rule.id + h.area;
         if (seen.has(k)) continue; seen.add(k);
-        reasons.push({ id: h.rule.id, level: lvl, word: h.word,
+        reasons.push({ id: h.rule.id, level: lvl, word: h.word, traces: h.area === 'traces', flavour: !!h.flavour,
           why: h.rule[L] + (h.area === 'traces' ? (L === 'fr' ? ' (traces possibles)' : ' (may contain traces)') : '')
              + (h.flavour ? (L === 'fr' ? ' (dans un arôme)' : ' (in a flavouring)') : '') });
       }
