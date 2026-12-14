@@ -6,7 +6,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SplashScreen from 'expo-splash-screen';
 import { getLocales } from 'expo-localization';
-import { useFonts, Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold } from '@expo-google-fonts/manrope';
+import { useFonts, Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold } from '@expo-google-fonts/manrope';
 import HK from './src/engine';
 import { TXT, LANGS, EXAMPLES, pickLang, isRTL } from './src/i18n';
 import { getProduct, getAlternatives, countryTag } from './src/api';
@@ -111,7 +111,7 @@ export default function App() {
 }
 
 function Main() {
-  const [fontsLoaded, fontError] = useFonts({ Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold });
+  const [fontsLoaded, fontError] = useFonts({ Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold });
   const fontsDone = fontsLoaded || !!fontError; // never stay stuck on the splash if fonts fail to load
   const scheme = useColorScheme();
   const C = THEMES[scheme === 'dark' ? 'dark' : 'light'];
@@ -187,7 +187,7 @@ function Main() {
       if (webAd) { setWebAd(false); return true; }
       if (screen === 'home') return false;
       if (screen === 'result') leaveResult(returnTo === 'history' || returnTo === 'saved' ? returnTo : 'home');
-      else if (screen === 'rules') setScreen('settings');
+      else if (screen === 'rules' || (screen === 'language' && returnTo === 'settings')) setScreen('settings');
       else if (screen === 'paywall') setScreen(['result', 'settings', 'saved', 'rules', 'photo'].includes(returnTo) ? returnTo : 'home');
       else setScreen('home');
       return true;
@@ -325,8 +325,8 @@ function BannerSlot({ s, t, premium }) {
 function WebAdOverlay({ s, t, onClose }) {
   return (
     <View style={s.adOverlay} testID="interstitial">
-      <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700', textAlign: 'center' }}>Ad · placeholder{'\n'}(a full-screen ad appears here in the installed app)</Text>
-      <Pressable onPress={onClose} style={s.adClose} accessibilityRole="button" accessibilityLabel={t.close} testID="interstitial-close"><Text style={{ color: '#fff', fontSize: 18, fontWeight: '800' }}>✕</Text></Pressable>
+      <Text style={{ color: '#fff', fontSize: 16, textAlign: 'center' }}>Ad · placeholder{'\n'}(a full-screen ad appears here in the installed app)</Text>
+      <Pressable onPress={onClose} style={s.adClose} accessibilityRole="button" accessibilityLabel={t.close} testID="interstitial-close"><Text style={{ color: '#fff', fontSize: 18, fontWeight: '400' }}>✕</Text></Pressable>
     </View>
   );
 }
@@ -388,20 +388,23 @@ function Home(props) {
             </View>
             <View style={s.heroBtns}>
               <Pressable onPress={() => go('history', 'home')} style={s.pill} accessibilityRole="button" testID="history-btn" accessibilityLabel={t.history}><Text style={s.pillTxt}>{t.history}</Text></Pressable>
-              <Pressable onPress={() => go('language', 'home')} style={s.pill} accessibilityRole="button" testID="lang-btn" accessibilityLabel={t.language}><Text style={s.pillTxt}>{lang.toUpperCase()} ▾</Text></Pressable>
+              <Pressable onPress={() => go('settings', 'home')} style={s.iconBtn} accessibilityRole="button" testID="settings-btn" accessibilityLabel={t.settings} hitSlop={4}>
+                <Image source={require('./assets/gear.png')} style={s.iconImg} />
+              </Pressable>
             </View>
           </View>
           <Text style={s.tagline}>{t.tagline}</Text>
+          <Text style={s.taglineSub}>{t.heroSub}</Text>
           <Pressable style={({ pressed }) => [s.scanBtn, pressed && { opacity: 0.85 }]} onPress={() => go('scan', 'home')} accessibilityRole="button" testID="scan-btn">
             <ScanGlyph />
             <Text style={s.scanTxt}>{t.scan}</Text>
           </Pressable>
           <View style={[s.row, { marginTop: 10 }]}>
             <Pressable style={s.heroAlt} onPress={() => needPremium(() => go('photo', 'home'), 'home')} accessibilityRole="button" testID="photo-btn">
-              <Text style={s.heroAltTxt} numberOfLines={1}>{t.photo}</Text>{!premium ? <Badge s={s} t={t} /> : null}
+              <Text style={s.heroAltTxt} numberOfLines={2}>{t.photo}</Text>{!premium ? <Badge s={s} t={t} /> : null}
             </Pressable>
             <Pressable style={s.heroAlt} onPress={() => needPremium(() => go('saved', 'home'), 'home')} accessibilityRole="button" testID="saved-btn">
-              <Text style={s.heroAltTxt} numberOfLines={1}>{t.saved}</Text>{!premium ? <Badge s={s} t={t} /> : null}
+              <Text style={s.heroAltTxt} numberOfLines={2}>{t.saved}</Text>{!premium ? <Badge s={s} t={t} /> : null}
             </Pressable>
           </View>
         </View>
@@ -419,7 +422,7 @@ function Home(props) {
             <Text style={s.label}>{t.code}</Text>
             <View style={s.row}>
               <TextInput value={code} onChangeText={setCode} keyboardType="number-pad" placeholder="3017620422003" placeholderTextColor={C.mute}
-                style={[s.input, { flex: 1, textAlign: rtl ? 'right' : 'left' }]} onSubmitEditing={() => lookup(code)} returnKeyType="search" testID="code-input" accessibilityLabel={t.code} />
+                style={[s.input, { flex: 1, minWidth: 0, textAlign: rtl ? 'right' : 'left' }]} onSubmitEditing={() => lookup(code)} returnKeyType="search" testID="code-input" accessibilityLabel={t.code} />
               <Pressable style={s.btn} onPress={() => lookup(code)} accessibilityRole="button" testID="check-btn" disabled={busy}>
                 {busy ? <ActivityIndicator color={C.ink} /> : <Text style={s.btnTxt}>{t.check}</Text>}
               </Pressable>
@@ -431,7 +434,7 @@ function Home(props) {
               </Pressable>
             )}
             <Pressable onPress={() => setPasteOpen(o => !o)} style={s.disclose} accessibilityRole="button" accessibilityState={{ expanded: pasteOpen }} testID="paste-toggle">
-              <Text style={s.discloseTxt}>{pasteOpen ? '▾' : rtl ? '◂' : '▸'}  {t.paste}</Text>
+              <Text style={s.discloseTxt}>{t.paste}  {pasteOpen ? '−' : '+'}</Text>
             </Pressable>
             {pasteOpen && <>
               <TextInput value={ing} onChangeText={setIng} multiline placeholder={t.pastePh} placeholderTextColor={C.mute} style={[s.input, s.area]} testID="ing-input" />
@@ -439,14 +442,6 @@ function Home(props) {
                 <Text style={s.btnTxt}>{t.checkIng}</Text>
               </Pressable>
             </>}
-          </View>
-
-          <View style={[s.card, s.strictRow]}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.h3}>{t.strict}</Text>
-              <Text style={s.sub}>{t.strictSub}</Text>
-            </View>
-            <Switch value={strict} onValueChange={changeStrict} trackColor={{ true: brand, false: C.line }} thumbColor={strict ? YELLOW : '#fff'} testID="strict" accessibilityLabel={t.strict} />
           </View>
 
           {!premium && (
@@ -458,13 +453,6 @@ function Home(props) {
               <Text style={s.premiumCardGo}>{rtl ? '‹' : '›'}</Text>
             </Pressable>
           )}
-
-          <Text style={s.section}>{t.try}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingEnd: 16 }}>
-            {EXAMPLES.map(p => (
-              <Pressable key={p.code} style={s.chip} onPress={() => show(p)} accessibilityRole="button" testID={p.code}><Text style={s.chipTxt}>{p.product_name}</Text></Pressable>
-            ))}
-          </ScrollView>
 
           {history.length > 0 && <>
             <View style={s.sectionRow}>
@@ -479,11 +467,15 @@ function Home(props) {
             </View>
           </>}
 
-          <View style={[s.row, { marginTop: 22, flexWrap: 'wrap' }]}>
-            <Pressable onPress={() => go('settings', 'home')} style={s.footLink} accessibilityRole="button" testID="settings-btn"><Text style={s.link}>{premium ? t.premiumTitle : t.getPremium} · {t.rules} · {t.theme}</Text></Pressable>
-          </View>
+          <Text style={s.section}>{t.try}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingEnd: 16 }}>
+            {EXAMPLES.map(p => (
+              <Pressable key={p.code} style={s.chip} onPress={() => show(p)} accessibilityRole="button" testID={p.code}><Text style={s.chipTxt}>{p.product_name}</Text></Pressable>
+            ))}
+          </ScrollView>
+
+          <View style={{ height: 20 }} />
           <BannerSlot s={s} t={t} premium={premium} />
-          <Text style={[s.sub, { marginTop: 14, fontSize: 12 }]}>{current ? current.name : ''} · Halko 1.4</Text>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -568,15 +560,16 @@ function History({ C, s, t, lang, rtl, strict, overrides, avoidList, premium, hi
 }
 
 // ——— Language picker ———
-function LanguagePicker({ s, t, lang, rtl, changeLang, setScreen }) {
+function LanguagePicker({ s, t, lang, rtl, changeLang, setScreen, returnTo }) {
   const insets = useSafeAreaInsets();
+  const back = () => setScreen(returnTo === 'settings' ? 'settings' : 'home');
   return (
     <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }}>
-      <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen('home')} />
+      <TopBar s={s} t={t} rtl={rtl} onBack={back} />
       <Text style={s.pageTitle} accessibilityRole="header">{t.language}</Text>
       <View style={[s.card, { padding: 0, marginTop: 12 }]}>
         {LANGS.map((l, i) => (
-          <Pressable key={l.code} onPress={() => { changeLang(l.code); setScreen('home'); }} style={[s.langRow, i > 0 && s.langSep]}
+          <Pressable key={l.code} onPress={() => { changeLang(l.code); back(); }} style={[s.langRow, i > 0 && s.langSep]}
             accessibilityRole="radio" accessibilityState={{ selected: lang === l.code }} testID={'lang-' + l.code}>
             <Text style={[s.langName, { writingDirection: l.rtl ? 'rtl' : 'ltr' }]}>{l.name}</Text>
             {lang === l.code ? <Text style={s.langCheck}>✓</Text> : null}
@@ -807,7 +800,7 @@ function Paywall({ C, s, t, brand, premium, setPremium, changePremiumTest, setSc
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 28 }}>
       <View style={[s.payHero, { paddingTop: insets.top + 10 }]}>
-        <Pressable onPress={back} style={s.payClose} accessibilityRole="button" accessibilityLabel={t.close} testID="paywall-close"><Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>✕</Text></Pressable>
+        <Pressable onPress={back} style={s.payClose} accessibilityRole="button" accessibilityLabel={t.close} testID="paywall-close"><Text style={{ color: '#fff', fontSize: 20, fontWeight: '400' }}>✕</Text></Pressable>
         <Text style={s.payTitle} accessibilityRole="header">{t.premiumTitle}</Text>
         <Text style={s.paySub}>{premium ? t.premiumActive : t.premiumSub}</Text>
       </View>
@@ -815,7 +808,7 @@ function Paywall({ C, s, t, brand, premium, setPremium, changePremiumTest, setSc
         {info && info.test && <Text style={s.testMode} testID="test-mode">{t.testMode}</Text>}
         {info && info.promo ? <View style={[s.nudge, { backgroundColor: YELLOW }]}><Text style={[s.nudgeTxt, { color: '#101418' }]}>{info.promo}</Text></View> : null}
         <View style={[s.card, { gap: 10 }]}>
-          {Object.keys(t.benefits).map(k => <Text key={k} style={s.benefit}><Text style={{ color: C.ok, fontWeight: '800' }}>✓  </Text>{t.benefits[k]}</Text>)}
+          {Object.keys(t.benefits).map(k => <Text key={k} style={s.benefit}><Text style={{ color: C.ok }}>✓  </Text>{t.benefits[k]}</Text>)}
         </View>
         {!premium && <>
           {!info && <ActivityIndicator color={C.ink} style={{ marginTop: 20 }} />}
@@ -911,7 +904,7 @@ function Saved(props) {
             {list.map(x => (
               <View key={x.id} style={s.histRow}>
                 <Pressable onPress={() => setList(cur => persistList(cur.map(y => y.id === x.id ? { ...y, done: !y.done } : y)))} style={[s.histMain, { minHeight: 52 }]} accessibilityRole="checkbox" accessibilityState={{ checked: x.done }} testID={'li-' + x.text}>
-                  <View style={[s.check, x.done && { backgroundColor: C.ok, borderColor: C.ok }]}>{x.done ? <Text style={{ color: '#fff', fontWeight: '800' }}>✓</Text> : null}</View>
+                  <View style={[s.check, x.done && { backgroundColor: C.ok, borderColor: C.ok }]}>{x.done ? <Text style={{ color: '#fff' }}>✓</Text> : null}</View>
                   <Text style={[s.histName, x.done && { textDecorationLine: 'line-through', color: C.mute }]}>{x.text}</Text>
                 </Pressable>
                 <Pressable onPress={() => setList(cur => persistList(cur.filter(y => y.id !== x.id)))} style={s.delBtn} accessibilityRole="button" accessibilityLabel={t.delete}><Text style={s.delTxt}>✕</Text></Pressable>
@@ -1047,45 +1040,66 @@ function Rules({ C, s, t, lang, rtl, brand, rules, changeRules, avoid, changeAvo
 }
 
 // ——— Premium & settings ———
-function Settings({ C, s, t, rtl, premium, theme, changeTheme, changePremiumTest, setPremium, go, setScreen, flash, needPremium }) {
+function Settings({ C, s, t, rtl, lang, brand, strict, changeStrict, premium, theme, changeTheme, changePremiumTest, setPremium, go, setScreen, flash, needPremium }) {
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
   const doRestore = async () => { setBusy(true); const r = await restore(); setBusy(false); if (r) { setPremium(true); flash(t.restored); } else flash(t.nothingRestore); };
+  const current = LANGS.find(l => l.code === lang);
+  const chev = <Text style={[s.sub, { fontSize: 20 }]}>{rtl ? '‹' : '›'}</Text>;
   return (
-    <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }}>
+    <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 20 }}>
       <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen('home')} />
-      <Text style={s.pageTitle} accessibilityRole="header">{t.premiumTitle}</Text>
-      <View style={[s.card, { marginTop: 12 }]}>
-        <Text style={s.h3}>{premium ? t.premiumActive : t.premiumSub}</Text>
-        {!premium && <Pressable onPress={() => go('paywall', 'settings')} style={[s.scanBtn, { marginTop: 12, minHeight: 50 }]} accessibilityRole="button" testID="settings-get"><Text style={s.scanTxt}>{t.getPremium}</Text></Pressable>}
-      </View>
+      <Text style={s.pageTitle} accessibilityRole="header">{t.settings}</Text>
 
-      <Pressable onPress={() => needPremium(() => go('rules', 'settings'), 'settings')} style={[s.card, s.setRow, { marginTop: 10 }]} accessibilityRole="button" testID="rules-btn">
-        <View style={{ flex: 1 }}><Text style={s.h3}>{t.rules}</Text><Text style={s.sub} numberOfLines={2}>{t.rulesSub}</Text></View>
-        {!premium ? <Badge s={s} t={t} /> : <Text style={s.btnTxt}>{rtl ? '‹' : '›'}</Text>}
-      </Pressable>
-
-      <View style={[s.card, { marginTop: 10 }]}>
-        <View style={[s.row, { alignItems: 'center', marginBottom: 10 }]}><Text style={[s.h3, { flex: 1 }]}>{t.theme}</Text>{!premium ? <Badge s={s} t={t} /> : null}</View>
-        <View style={[s.row, { flexWrap: 'wrap' }]}>
-          {Object.keys(THEME_COLORS).map(k => (
-            <Pressable key={k} onPress={() => needPremium(() => changeTheme(k), 'settings')} style={[s.themeChip, (premium ? theme : 'teal') === k && { borderColor: C.ink }]} accessibilityRole="radio" accessibilityState={{ selected: theme === k }} testID={'theme-' + k}>
-              <View style={[s.swatch, { backgroundColor: THEME_COLORS[k] }]} /><Text style={s.chipTxt}>{t.themeNames[k]}</Text>
-            </Pressable>
-          ))}
+      <Text style={s.groupLabel}>{t.general}</Text>
+      <View style={[s.card, { padding: 0 }]}>
+        <Pressable onPress={() => go('language', 'settings')} style={s.setItem} accessibilityRole="button" testID="lang-btn">
+          <Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.language}</Text>
+          <Text style={s.sub}>{current ? current.name : ''}</Text>{chev}
+        </Pressable>
+        <View style={[s.setItem, s.langSep]}>
+          <View style={{ flex: 1 }}><Text style={s.h3}>{t.strict}</Text><Text style={s.sub}>{t.strictSub}</Text></View>
+          <Switch value={strict} onValueChange={changeStrict} trackColor={{ true: brand, false: C.line }} thumbColor={strict ? YELLOW : '#fff'} testID="strict" accessibilityLabel={t.strict} />
         </View>
       </View>
 
-      {canShowPrivacyOptions() && <Pressable onPress={showPrivacyOptions} style={[s.card, s.setRow, { marginTop: 10 }]} accessibilityRole="button"><Text style={[s.h3, { flex: 1 }]}>{t.privacyAds}</Text><Text style={s.btnTxt}>{rtl ? '‹' : '›'}</Text></Pressable>}
+      <Text style={s.groupLabel}>{t.premiumTitle}</Text>
+      {!premium && (
+        <Pressable onPress={() => go('paywall', 'settings')} style={[s.premiumCard, { marginTop: 0, marginBottom: 10 }]} accessibilityRole="button" testID="settings-get">
+          <View style={{ flex: 1 }}><Text style={s.premiumCardTitle}>{t.getPremium}</Text><Text style={s.premiumCardSub}>{t.premiumSub}</Text></View>
+          <Text style={s.premiumCardGo}>{rtl ? '‹' : '›'}</Text>
+        </Pressable>
+      )}
+      <View style={[s.card, { padding: 0 }]}>
+        {premium && <View style={s.setItem}><Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.premiumActive}</Text><Badge s={s} t={t} /></View>}
+        <Pressable onPress={() => needPremium(() => go('rules', 'settings'), 'settings')} style={[s.setItem, premium && s.langSep]} accessibilityRole="button" testID="rules-btn">
+          <View style={{ flex: 1 }}><Text style={s.h3}>{t.rules}</Text><Text style={s.sub} numberOfLines={2}>{t.rulesSub}</Text></View>
+          {!premium ? <Badge s={s} t={t} /> : chev}
+        </Pressable>
+        <View style={[s.setItem, s.langSep, { flexDirection: 'column', alignItems: 'stretch' }]}>
+          <View style={[s.row, { alignItems: 'center', marginBottom: 12 }]}><Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.theme}</Text>{!premium ? <Badge s={s} t={t} /> : null}</View>
+          <View style={[s.row, { flexWrap: 'wrap' }]}>
+            {Object.keys(THEME_COLORS).map(k => (
+              <Pressable key={k} onPress={() => needPremium(() => changeTheme(k), 'settings')} style={[s.themeChip, (premium ? theme : 'teal') === k && { borderColor: C.ink }]} accessibilityRole="radio" accessibilityState={{ selected: theme === k }} testID={'theme-' + k}>
+                <View style={[s.swatch, { backgroundColor: THEME_COLORS[k] }]} /><Text style={s.chipTxt}>{t.themeNames[k]}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      </View>
 
-      <Pressable onPress={doRestore} disabled={busy} style={{ alignSelf: 'flex-start', paddingVertical: 14 }} accessibilityRole="button" testID="settings-restore"><Text style={s.link}>{t.restore}</Text></Pressable>
+      <View style={[s.card, { padding: 0, marginTop: 20 }]}>
+        <Pressable onPress={doRestore} disabled={busy} style={s.setItem} accessibilityRole="button" testID="settings-restore"><Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.restore}</Text>{busy ? <ActivityIndicator color={C.mute} /> : chev}</Pressable>
+        {canShowPrivacyOptions() && <Pressable onPress={showPrivacyOptions} style={[s.setItem, s.langSep]} accessibilityRole="button"><Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.privacyAds}</Text>{chev}</Pressable>}
+      </View>
 
       {TEST_MODE && (
-        <View style={[s.card, s.setRow, { borderStyle: 'dashed' }]}>
+        <View style={[s.card, s.setRow, { borderStyle: 'dashed', marginTop: 20 }]}>
           <View style={{ flex: 1 }}><Text style={s.h3}>Test Premium</Text><Text style={s.sub}>{t.testMode}</Text></View>
           <Switch value={premium} onValueChange={changePremiumTest} testID="test-premium" />
         </View>
       )}
+      <Text style={[s.sub, { marginTop: 24, fontSize: 12, textAlign: 'center' }]}>Halko 1.5</Text>
     </ScrollView>
   );
 }
@@ -1094,8 +1108,10 @@ function Settings({ C, s, t, rtl, premium, theme, changeTheme, changePremiumTest
 // Arabic and Hebrew use the phone's own font (Manrope has no Arabic/Hebrew letters).
 function makeStyles(C, rtl, manrope, brand) {
   const useBrandFont = manrope && !rtl;
-  const f = w => (useBrandFont ? { fontFamily: w === 'x' ? 'Manrope_800ExtraBold' : w === 'b' ? 'Manrope_700Bold' : 'Manrope_500Medium' }
-    : { fontWeight: w === 'x' ? '800' : w === 'b' ? '700' : '400' });
+  // x = titles (bold), b = labels & buttons (semibold), m = body (regular/medium)
+  const FAM = { x: 'Manrope_700Bold', b: 'Manrope_600SemiBold', m: 'Manrope_500Medium', r: 'Manrope_400Regular' };
+  const WT = { x: '700', b: '600', m: '400', r: '400' };
+  const f = w => (useBrandFont ? { fontFamily: FAM[w] || FAM.m } : { fontWeight: WT[w] || '400' });
   const tx = { textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' };
   return StyleSheet.create({
     hero: { backgroundColor: brand, paddingHorizontal: 20, paddingBottom: 20, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
@@ -1103,38 +1119,41 @@ function makeStyles(C, rtl, manrope, brand) {
     brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     heroBtns: { flexDirection: 'row', gap: 6 },
     logo: { width: 40, height: 40, borderRadius: 10 },
-    word: { color: '#fff', fontFamily: manrope ? 'Manrope_800ExtraBold' : undefined, fontWeight: manrope ? undefined : '800', fontSize: 30, letterSpacing: -0.5 },
+    word: { color: '#fff', fontFamily: manrope ? 'Manrope_700Bold' : undefined, fontWeight: manrope ? undefined : '700', fontSize: 24, letterSpacing: -0.3 },
     pill: { minHeight: 38, borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: 'rgba(255,255,255,.14)' },
-    pillTxt: { color: '#fff', fontSize: 14, ...f('b') },
-    tagline: { color: '#fff', fontSize: 32, lineHeight: rtl ? 44 : 36, marginTop: 22, marginBottom: 20, letterSpacing: rtl ? 0 : -0.6, ...f('x'), ...tx },
+    pillTxt: { color: '#fff', fontSize: 14, ...f('m') },
+    iconBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,.12)' },
+    iconImg: { width: 20, height: 20, tintColor: '#fff' },
+    tagline: { color: '#fff', fontSize: 26, lineHeight: rtl ? 38 : 32, marginTop: 28, letterSpacing: rtl ? 0 : -0.4, ...f('x'), ...tx },
+    taglineSub: { color: 'rgba(255,255,255,.72)', fontSize: 15, lineHeight: 21, marginTop: 6, marginBottom: 22, ...f('r'), ...tx },
     scanBtn: { backgroundColor: YELLOW, borderRadius: 16, minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 16 },
-    scanTxt: { fontSize: 18, color: '#101418', ...f('x') },
-    heroAlt: { flex: 1, minHeight: 46, borderRadius: 14, backgroundColor: 'rgba(255,255,255,.12)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10 },
-    heroAltTxt: { color: '#fff', fontSize: 14, flexShrink: 1, ...f('b') },
+    scanTxt: { fontSize: 17, color: '#101418', ...f('x') },
+    heroAlt: { flex: 1, minHeight: 56, borderRadius: 14, backgroundColor: 'rgba(255,255,255,.10)', borderWidth: 1, borderColor: 'rgba(255,255,255,.14)', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 8 },
+    heroAltTxt: { color: '#fff', fontSize: 14, textAlign: 'center', ...f('m') },
     pBadge: { backgroundColor: YELLOW, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 },
-    pBadgeTxt: { color: '#101418', fontSize: 9, fontWeight: '800', letterSpacing: 0.3 },
-    body: { paddingHorizontal: 16, paddingTop: 16 },
-    card: { backgroundColor: C.card, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: C.line },
-    label: { color: C.mute, fontSize: 14, marginBottom: 8, ...f('b'), ...tx },
+    pBadgeTxt: { color: '#101418', fontSize: 9, letterSpacing: 0.4, ...f('b') },
+    body: { paddingHorizontal: 20, paddingTop: 24 },
+    card: { backgroundColor: C.card, borderRadius: 18, padding: 18, borderWidth: 1, borderColor: C.line },
+    label: { color: C.mute, fontSize: 13, marginBottom: 10, ...f('m'), ...tx },
     row: { flexDirection: 'row', gap: 8 },
     input: { minHeight: 50, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, backgroundColor: C.field, color: C.ink, fontSize: 16, ...f('m'), ...tx },
     area: { minHeight: 100, paddingTop: 12, textAlignVertical: 'top', marginTop: 4 },
     btn: { minHeight: 50, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
-    btnTxt: { color: C.ink, fontSize: 16, ...f('x') },
+    btnTxt: { color: C.ink, fontSize: 15, ...f('b') },
     msg: { color: C.mute, marginTop: 10, fontSize: 15, ...f('m'), ...tx },
-    disclose: { minHeight: 44, justifyContent: 'center', marginTop: 8 },
-    discloseTxt: { color: C.ink, fontSize: 16, ...f('b'), ...tx },
+    disclose: { minHeight: 40, justifyContent: 'center', marginTop: 6, marginBottom: -8, alignSelf: 'flex-start' },
+    discloseTxt: { color: C.mute, fontSize: 14, ...f('m'), ...tx },
     strictRow: { marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
-    h3: { color: C.ink, fontSize: 16, marginBottom: 2, ...f('x'), ...tx },
-    sub: { color: C.mute, fontSize: 14, lineHeight: rtl ? 22 : 20, ...f('m'), ...tx },
-    section: { color: C.ink, fontSize: 18, marginTop: 22, marginBottom: 10, ...f('x'), ...tx },
-    sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 22, marginBottom: 10 },
-    link: { color: C.ink, fontSize: 15, textDecorationLine: 'underline', ...f('b') },
+    h3: { color: C.ink, fontSize: 16, marginBottom: 2, ...f('b'), ...tx },
+    sub: { color: C.mute, fontSize: 14, lineHeight: rtl ? 22 : 20, ...f('r'), ...tx },
+    section: { color: C.ink, fontSize: 17, marginTop: 28, marginBottom: 12, ...f('b'), ...tx },
+    sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 28, marginBottom: 12 },
+    link: { color: brand, fontSize: 14, ...f('b') },
     smallLink: { color: C.mute, fontSize: 12, textDecorationLine: 'underline', ...f('m') },
     footLink: { paddingVertical: 6 },
     chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.card, borderRadius: 12, minHeight: 42, paddingHorizontal: 14, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 8 },
     chipOn: { backgroundColor: brand, borderColor: brand },
-    chipTxt: { color: C.ink, fontSize: 14, ...f('b') },
+    chipTxt: { color: C.ink, fontSize: 14, ...f('m') },
     chipTxtOn: { color: '#fff' },
     histRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14 },
     histMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, minHeight: 64 },
@@ -1143,70 +1162,71 @@ function makeStyles(C, rtl, manrope, brand) {
     histName: { color: C.ink, fontSize: 15, flex: 1, ...f('b'), ...tx },
     dots: { flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' },
     dot: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
-    dotTxt: { color: '#fff', fontSize: 12, ...f('b') },
+    dotTxt: { color: '#fff', fontSize: 12, ...f('m') },
     delBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginEnd: 4 },
-    delTxt: { color: C.mute, fontSize: 16, fontWeight: '700' },
+    delTxt: { color: C.mute, fontSize: 16 },
     check: { width: 26, height: 26, borderRadius: 7, borderWidth: 2, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
-    groupLabel: { color: C.mute, fontSize: 13, marginTop: 16, marginBottom: 8, ...f('x'), ...tx },
+    groupLabel: { color: C.mute, fontSize: 12, marginTop: 20, marginBottom: 8, letterSpacing: 0.6, textTransform: 'uppercase', ...f('b'), ...tx },
     empty: { alignItems: 'center', paddingVertical: 36, marginTop: 8 },
-    pageTitle: { color: C.ink, fontSize: 30, lineHeight: rtl ? 40 : 34, ...f('x'), ...tx },
+    pageTitle: { color: C.ink, fontSize: 28, lineHeight: rtl ? 40 : 34, letterSpacing: rtl ? 0 : -0.4, ...f('x'), ...tx },
     ghostBtn: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },
-    ghostTxt: { fontSize: 15, ...f('b') },
+    ghostTxt: { fontSize: 15, ...f('m') },
     overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,.45)', alignItems: 'center', justifyContent: 'center', padding: 24 },
     dialog: { backgroundColor: C.card, borderRadius: 18, padding: 20, width: '100%', maxWidth: 420 },
     langRow: { minHeight: 56, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    setItem: { minHeight: 58, paddingHorizontal: 18, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
     langSep: { borderTopWidth: 1, borderTopColor: C.line },
-    langName: { color: C.ink, fontSize: 17, fontWeight: '600' },
-    langCheck: { color: C.ok, fontSize: 20, fontWeight: '800' },
+    langName: { color: C.ink, fontSize: 16, ...f('m') },
+    langCheck: { color: C.ok, fontSize: 18 },
     altRow: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, minHeight: 54, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
     topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, minHeight: 44 },
     backBtn: { minHeight: 44, justifyContent: 'center', paddingEnd: 12 },
-    backTxt: { color: C.ink, fontSize: 17, ...f('b') },
+    backTxt: { color: C.ink, fontSize: 16, ...f('m') },
     againBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: YELLOW, borderRadius: 12, minHeight: 40, paddingHorizontal: 14 },
-    againTxt: { color: '#101418', fontSize: 14, ...f('x') },
+    againTxt: { color: '#101418', fontSize: 14, ...f('b') },
     prod: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 12 },
     prodImg: { width: 72, height: 72, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
-    prodName: { color: C.ink, fontSize: 24, lineHeight: 30, ...f('x'), ...tx },
+    prodName: { color: C.ink, fontSize: 22, lineHeight: 28, letterSpacing: rtl ? 0 : -0.3, ...f('x'), ...tx },
     origin: { color: C.ink, fontSize: 14, marginTop: 4, ...f('m'), ...tx },
     actBtn: { flex: 1, minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10 },
     actOn: { backgroundColor: brand, borderColor: brand },
-    actTxt: { color: C.ink, fontSize: 14, ...f('b') },
+    actTxt: { color: C.ink, fontSize: 14, ...f('m') },
     actTxtOn: { color: '#fff' },
     verdict: { borderRadius: 18, borderWidth: 2, padding: 16, marginBottom: 12 },
-    vLabel: { color: C.mute, fontSize: 14, ...f('b'), ...tx },
-    vStatus: { fontSize: 28, lineHeight: rtl ? 40 : 32, marginTop: 2, marginBottom: 8, ...f('x'), ...tx },
+    vLabel: { color: C.mute, fontSize: 13, ...f('m'), ...tx },
+    vStatus: { fontSize: 24, lineHeight: rtl ? 36 : 30, marginTop: 2, marginBottom: 8, letterSpacing: rtl ? 0 : -0.3, ...f('x'), ...tx },
     kType: { color: C.ink, fontSize: 15, marginBottom: 6, ...f('m'), ...tx },
     kLocked: { alignSelf: 'flex-start', borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 6 },
-    kLockedTxt: { color: C.ink, fontSize: 13, ...f('b') },
+    kLockedTxt: { color: C.ink, fontSize: 13, ...f('m') },
     reason: { flexDirection: 'row', gap: 8, paddingVertical: 9, borderTopWidth: 1, borderTopColor: C.line, alignItems: 'flex-start' },
     badge: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-    badgeTxt: { color: '#fff', fontSize: 12, fontWeight: '800' },
-    reasonTxt: { flex: 1, color: C.ink, fontSize: 15, lineHeight: rtl ? 23 : 21, ...f('m'), ...tx },
-    strong: { ...f('x') },
-    ingr: { color: C.ink, fontSize: 15, lineHeight: 23, marginTop: 4, ...f('m'), textAlign: 'left', writingDirection: 'ltr' },
-    mark: { backgroundColor: YELLOW, color: '#101418', ...f('b') },
+    badgeTxt: { color: '#fff', fontSize: 12 },
+    reasonTxt: { flex: 1, color: C.ink, fontSize: 15, lineHeight: rtl ? 23 : 21, ...f('r'), ...tx },
+    strong: { ...f('b') },
+    ingr: { color: C.ink, fontSize: 15, lineHeight: 23, marginTop: 4, ...f('r'), textAlign: 'left', writingDirection: 'ltr' },
+    mark: { backgroundColor: YELLOW, color: '#101418', ...f('m') },
     nudge: { backgroundColor: brand, borderRadius: 16, padding: 14, marginBottom: 12 },
-    nudgeTxt: { color: '#fff', fontSize: 15, lineHeight: 21, ...f('b'), ...tx },
+    nudgeTxt: { color: '#fff', fontSize: 15, lineHeight: 21, ...f('m'), ...tx },
     nudgeBtn: { backgroundColor: YELLOW, borderRadius: 10, minHeight: 40, paddingHorizontal: 14, justifyContent: 'center' },
-    nudgeBtnTxt: { color: '#101418', fontSize: 14, ...f('x') },
+    nudgeBtnTxt: { color: '#101418', fontSize: 14, ...f('b') },
     nudgeGhost: { minHeight: 40, paddingHorizontal: 10, justifyContent: 'center' },
-    nudgeGhostTxt: { color: '#fff', fontSize: 14, ...f('b') },
-    premiumCard: { marginTop: 12, borderRadius: 18, padding: 16, backgroundColor: brand, flexDirection: 'row', alignItems: 'center', gap: 12 },
-    premiumCardTitle: { color: YELLOW, fontSize: 18, ...f('x'), ...tx },
-    premiumCardSub: { color: '#fff', fontSize: 14, marginTop: 2, ...f('m'), ...tx },
-    premiumCardGo: { color: YELLOW, fontSize: 28, fontWeight: '800' },
+    nudgeGhostTxt: { color: '#fff', fontSize: 14, ...f('m') },
+    premiumCard: { marginTop: 16, borderRadius: 18, padding: 16, backgroundColor: brand, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    premiumCardTitle: { color: YELLOW, fontSize: 16, ...f('b'), ...tx },
+    premiumCardSub: { color: 'rgba(255,255,255,.8)', fontSize: 14, marginTop: 2, ...f('r'), ...tx },
+    premiumCardGo: { color: YELLOW, fontSize: 24 },
     payHero: { backgroundColor: brand, paddingHorizontal: 20, paddingBottom: 26, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
     payClose: { alignSelf: 'flex-end', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    payTitle: { color: YELLOW, fontSize: 34, lineHeight: rtl ? 46 : 38, ...f('x'), ...tx },
-    paySub: { color: '#fff', fontSize: 16, marginTop: 6, ...f('m'), ...tx },
-    benefit: { color: C.ink, fontSize: 15, lineHeight: 21, ...f('m'), ...tx },
+    payTitle: { color: YELLOW, fontSize: 30, lineHeight: rtl ? 42 : 36, letterSpacing: rtl ? 0 : -0.5, ...f('x'), ...tx },
+    paySub: { color: 'rgba(255,255,255,.8)', fontSize: 16, marginTop: 6, ...f('r'), ...tx },
+    benefit: { color: C.ink, fontSize: 15, lineHeight: 21, ...f('r'), ...tx },
     plan: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14, minHeight: 66 },
     radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
     radioDot: { width: 11, height: 11, borderRadius: 6 },
-    planName: { color: C.ink, fontSize: 16, ...f('x'), ...tx },
-    planTrial: { color: C.ok, fontSize: 13, ...f('b') },
-    planPrice: { color: C.ink, fontSize: 17, ...f('x') },
-    testMode: { backgroundColor: C.doubtb, color: C.doubt, borderRadius: 10, padding: 10, marginBottom: 12, fontSize: 13, ...f('b'), ...tx },
+    planName: { color: C.ink, fontSize: 16, ...f('b'), ...tx },
+    planTrial: { color: C.ok, fontSize: 13, ...f('m') },
+    planPrice: { color: C.ink, fontSize: 16, ...f('b') },
+    testMode: { backgroundColor: C.doubtb, color: C.doubt, borderRadius: 10, padding: 10, marginBottom: 12, fontSize: 13, ...f('m'), ...tx },
     seg: { flexDirection: 'row', backgroundColor: C.field, borderRadius: 12, padding: 3, borderWidth: 1, borderColor: C.line },
     segBtn: { minHeight: 38, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, flex: 1 },
     segOn: { backgroundColor: brand },

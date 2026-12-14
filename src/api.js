@@ -3,7 +3,7 @@ const OFF = 'https://world.openfoodfacts.org';
 const LANG_FIELDS = ['fr', 'en', 'de', 'es', 'it', 'nl', 'pt', 'pl', 'ar', 'tr', 'id', 'he', 'sv', 'da', 'cs', 'el', 'ro', 'hu'];
 const FIELDS = ['code', 'product_name', 'brands', 'ingredients_text', 'ingredients_tags', 'traces_tags', 'allergens_tags', 'additives_tags', 'labels_tags', 'categories_tags', 'image_front_small_url', 'manufacturing_places', 'manufacturing_places_tags', 'emb_codes_tags',
   ...LANG_FIELDS.map(l => 'product_name_' + l), ...LANG_FIELDS.map(l => 'ingredients_text_' + l)].join(',');
-const HEADERS = { 'User-Agent': 'Halko/1.4 (halal-kosher scanner)' };
+const HEADERS = { 'User-Agent': 'Halko/1.5 (halal-kosher scanner)' };
 
 // phone region (ISO code) → Open Food Facts country tag, for alternatives sold in the user's country
 const COUNTRIES = { FR: 'france', DE: 'germany', ES: 'spain', IT: 'italy', NL: 'netherlands', BE: 'belgium', PT: 'portugal', PL: 'poland',
