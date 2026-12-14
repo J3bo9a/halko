@@ -1099,7 +1099,7 @@ function Settings({ C, s, t, rtl, lang, brand, strict, changeStrict, premium, th
           <Switch value={premium} onValueChange={changePremiumTest} testID="test-premium" />
         </View>
       )}
-      <Text style={[s.sub, { marginTop: 24, fontSize: 12, textAlign: 'center' }]}>Halko 1.5</Text>
+      <Text style={[s.sub, { marginTop: 24, fontSize: 12, textAlign: 'center' }]}>Halko 1.5.1</Text>
     </ScrollView>
   );
 }
