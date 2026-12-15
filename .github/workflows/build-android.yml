@@ -91,6 +91,19 @@ jobs:
           git -c user.name="halko-ci" -c user.email="halko-ci@users.noreply.github.com" commit -qm "APK from ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" apk
 
+      - name: Save the store build on the release branch
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir /tmp/relbranch
+          cp out/* /tmp/relbranch/
+          cd /tmp/relbranch
+          git init -q -b release
+          git add .
+          git -c user.name="halko-ci" -c user.email="halko-ci@users.noreply.github.com" commit -qm "Store build ${GITHUB_REF_NAME}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" release
+
       - name: Attach APK to the GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
