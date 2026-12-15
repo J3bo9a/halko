@@ -17,7 +17,8 @@ export function AdBanner() {
 export async function showInterstitial() { if (listener) { listener(true); return true; } return false; }
 export function registerInterstitialPreview(fn) { listener = fn; }
 
-export const TEST_MODE = true;
+export const TEST_MODE = true; // the web preview is a demo: Premium can be tried freely
+export const PURCHASES_AVAILABLE = false;
 export async function initPurchases() {}
 export async function getPlans() {
   const p = CONFIG.fallbackPrices;

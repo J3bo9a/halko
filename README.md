@@ -68,6 +68,15 @@ Verdicts are guidance from ingredient lists, not religious rulings or certificat
 
 Copy the `en` block in `src/i18n.js`, translate it, add the code to `LANGS` (with `rtl: true` for right-to-left scripts), and run `npm test` — it fails until every text is translated.
 
+## Security (v1.6)
+
+- **Premium can't be switched on for free in store builds.** The "Test Premium" switch only exists in test APKs (CI sets `EXPO_PUBLIC_TEST_BUILD=1` on `main`); tagged `v*` releases are built without it. With no RevenueCat key, a store build shows "coming soon" instead of unlocking.
+- **Trusted entitlements:** RevenueCat responses are signature-checked; a tampered answer never grants Premium. Premium status is never read from phone storage in store builds.
+- **No backups, no plain HTTP:** `allowBackup=false` (allergy lists and history can't be pulled off the phone with adb or cloud backup) and cleartext traffic is blocked.
+- **Code shrinking (R8) on** with the keep rules WorkManager needs, plus Hermes bytecode — the app is smaller and harder to read or patch.
+- **No accounts, no server:** history, rules and allergies stay on the phone. Only the barcode is sent to Open Food Facts.
+- **Your own signing key:** add the secrets `HALKO_UPLOAD_KEYSTORE_BASE64`, `HALKO_UPLOAD_STORE_PASSWORD`, `HALKO_UPLOAD_KEY_ALIAS`, `HALKO_UPLOAD_KEY_PASSWORD` and CI signs with it (and builds a Play Store `.aab` for `v*` tags).
+
 ## My rules (v1.4)
 
 Premium users tap **+ Add rule**, search, and pick from 33 ingredients (the 14 EU allergens plus foods like onion, garlic, palm oil, sweeteners, caffeine) or type their own. Matches show as *Contains* or *May contain* above the halal/kosher verdicts. Debated halal/kosher ingredients (E471, gelatine, alcohol flavourings…) can be added the same way and set to Allow or Avoid. Catalogue: `src/personal.js`, tests: `src/personal.test.mjs`.

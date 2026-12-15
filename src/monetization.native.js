@@ -55,23 +55,33 @@ export function registerInterstitialPreview() {} // only used by the web preview
 
 // ——— Premium purchases ———
 const KEY = OS === 'ios' ? CONFIG.revenueCatKeyIos : CONFIG.revenueCatKeyAndroid;
-export const TEST_MODE = !KEY;
+// Free test unlock: only in test builds that have no store key. Never in a store build.
+export const TEST_MODE = !KEY && CONFIG.testBuild;
+export const PURCHASES_AVAILABLE = !!KEY;
 let configured = false;
 
 export async function initPurchases(onChange) {
-  if (TEST_MODE) return;
+  if (!KEY) return;
   try {
-    Purchases.configure({ apiKey: KEY });
+    // Trusted entitlements: RevenueCat signs its answers, so a proxy or a fake server can't hand out Premium.
+    Purchases.configure({ apiKey: KEY, entitlementVerificationMode: Purchases.ENTITLEMENT_VERIFICATION_MODE.INFORMATIONAL });
     configured = true;
     Purchases.addCustomerInfoUpdateListener(info => onChange(isActive(info)));
     onChange(isActive(await Purchases.getCustomerInfo()));
   } catch (e) {}
 }
-const isActive = info => !!(info && info.entitlements && info.entitlements.active && info.entitlements.active[CONFIG.entitlement]);
+// Premium only when the entitlement is active AND its signature didn't fail verification.
+const isActive = info => {
+  const e = info && info.entitlements && info.entitlements.active && info.entitlements.active[CONFIG.entitlement];
+  if (!e || !e.isActive) return false;
+  const v = e.verification || (info.entitlements && info.entitlements.verification);
+  return v !== Purchases.VERIFICATION_RESULT.FAILED;
+};
 
 // Plans: from RevenueCat's current offering when connected, otherwise test plans
 export async function getPlans() {
-  if (TEST_MODE || !configured) return { test: true, promo: null, plans: testPlans() };
+  if (TEST_MODE) return { test: true, promo: null, plans: testPlans() };
+  if (!configured) return { test: false, promo: null, plans: [], unavailable: true };
   try {
     const off = (await Purchases.getOfferings()).current;
     if (!off) return { test: false, promo: null, plans: [] };
@@ -88,7 +98,8 @@ function testPlans() {
 }
 // returns 'ok' | 'cancelled' | 'error' | 'test'
 export async function buy(plan) {
-  if (TEST_MODE || !plan.pkg) return 'test';
+  if (TEST_MODE) return 'test';
+  if (!plan.pkg) return 'error';
   try {
     const r = await Purchases.purchasePackage(plan.pkg);
     return isActive(r.customerInfo) ? 'ok' : 'error';

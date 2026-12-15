@@ -3,7 +3,7 @@ name: Launch test on an Android emulator
 on:
   workflow_dispatch:
   push:
-    branches: [smoke]
+    branches: [main, smoke]
 
 permissions:
   contents: write
@@ -12,6 +12,8 @@ jobs:
   launch:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      EXPO_PUBLIC_TEST_BUILD: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

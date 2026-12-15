@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { View, Text, TextInput, Pressable, ScrollView, Image, Switch, ActivityIndicator, StyleSheet, useColorScheme, Platform, KeyboardAvoidingView, BackHandler, Linking } from 'react-native';
+import { useEffect, useRef, useState, useCallback, useMemo, memo } from 'react';
+import { View, Text, TextInput, Pressable, ScrollView, Image, Switch, ActivityIndicator, StyleSheet, useColorScheme, Platform, KeyboardAvoidingView, BackHandler, Linking, Animated, Easing } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -14,6 +14,7 @@ import { CONFIG } from './src/config';
 import { initAds, AdBanner, showInterstitial, registerInterstitialPreview, canShowPrivacyOptions, showPrivacyOptions, initPurchases, getPlans, buy, restore, TEST_MODE } from './src/monetization';
 import { OCR_AVAILABLE, photoToText } from './src/ocr';
 import { CATALOG, itemName, checkAvoid } from './src/personal';
+import { feel } from './src/feel';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -21,7 +22,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 const YELLOW = '#ffd84a';
 const THEME_COLORS = { teal: '#0f3d3a', ocean: '#0b3c5d', plum: '#4a1942', charcoal: '#22262a' };
 const THEMES = {
-  light: { name: 'light', bg: '#f4f6f5', card: '#ffffff', ink: '#101418', mute: '#5b6766', line: '#dfe5e3', field: '#f4f6f5',
+  light: { name: 'light', bg: '#f3f5f4', card: '#ffffff', ink: '#101418', mute: '#5b6766', line: '#dfe5e3', field: '#f4f6f5',
     ok: '#127a43', okb: '#e3f5ea', no: '#c0262d', nob: '#fde7e7', doubt: '#9a5b00', doubtb: '#fff3d6', certified: '#1f5fbf', certifiedb: '#e6efff', unknown: '#5b6766', unknownb: '#eef1f0' },
   dark: { name: 'dark', bg: '#0c1312', card: '#16201f', ink: '#e9efed', mute: '#9aa8a6', line: '#26322f', field: '#0c1312',
     ok: '#4fd18b', okb: '#123326', no: '#ff7a7f', nob: '#3a1719', doubt: '#ffc35c', doubtb: '#3a2c10', certified: '#8ab4ff', certifiedb: '#15233d', unknown: '#9aa8a6', unknownb: '#1c2725' }
@@ -187,6 +188,7 @@ function Main() {
       if (webAd) { setWebAd(false); return true; }
       if (screen === 'home') return false;
       if (screen === 'result') leaveResult(returnTo === 'history' || returnTo === 'saved' ? returnTo : 'home');
+      else if (screen === 'loading') return true;
       else if (screen === 'rules' || (screen === 'language' && returnTo === 'settings')) setScreen('settings');
       else if (screen === 'paywall') setScreen(['result', 'settings', 'saved', 'rules', 'photo'].includes(returnTo) ? returnTo : 'home');
       else setScreen('home');
@@ -200,7 +202,7 @@ function Main() {
   const changeTheme = v => { setTheme(v); store.set('hk-theme', v); };
   const changeRules = v => { setRules(v); store.set('hk-rules', v); };
   const changeAvoid = v => { setAvoid(v); store.set('hk-avoid', v); };
-  const changePremiumTest = v => { setPremium(v); store.set('hk-premium-test', v); };
+  const changePremiumTest = v => { if (!TEST_MODE) return; setPremium(v); store.set('hk-premium-test', v); };
 
   const saveHistory = useCallback(next => { store.set('hk-hist', next); return next; }, []);
   const removeHistory = useCallback(code => setHistory(h => saveHistory(h.filter(x => x.code !== code))), [saveHistory]);
@@ -225,7 +227,7 @@ function Main() {
   const lookup = useCallback(async (raw, from = 'home') => {
     const code = String(raw || '').replace(/\D/g, '');
     if (code.length < 8 || code.length > 14) { setScreen('home'); return setMsg({ err: true, k: 'badCode' }); }
-    setBusy(true); setMsg({ k: 'loading' });
+    setBusy(true); setMsg(null); setScreen('loading');
     try {
       const p = await getProduct(code);
       if (!p) { setScreen('home'); setMsg({ err: true, k: 'notFound', photo: true }); }
@@ -268,29 +270,103 @@ function Main() {
   return (
     <View style={{ flex: 1, backgroundColor: screen === 'scan' ? '#000' : C.bg, direction: rtl ? 'rtl' : 'ltr' }}>
       <StatusBar style={['home', 'scan', 'paywall'].includes(screen) || C.name === 'dark' ? 'light' : 'dark'} />
-      {screen === 'home' && <Home {...ctx} />}
-      {screen === 'scan' && <Scanner {...ctx} />}
-      {screen === 'result' && product && <Result {...ctx} />}
-      {screen === 'history' && <History {...ctx} />}
-      {screen === 'language' && <LanguagePicker {...ctx} />}
-      {screen === 'paywall' && <Paywall {...ctx} />}
-      {screen === 'photo' && <Photo {...ctx} />}
-      {screen === 'saved' && <Saved {...ctx} />}
-      {screen === 'rules' && <Rules {...ctx} />}
-      {screen === 'settings' && <Settings {...ctx} />}
-      {toast && <View style={s.toast} pointerEvents="none" testID="toast"><Text style={s.toastTxt}>{toast}</Text></View>}
+      <Screen key={screen === 'result' && product ? 'result-' + product.code : screen} bg={screen === 'scan' ? '#000' : C.bg}>
+        {screen === 'home' && <Home {...ctx} />}
+        {screen === 'scan' && <Scanner {...ctx} />}
+        {screen === 'loading' && <Loading {...ctx} onBack={() => setScreen('home')} />}
+        {screen === 'result' && product && <Result {...ctx} />}
+        {screen === 'history' && <History {...ctx} />}
+        {screen === 'language' && <LanguagePicker {...ctx} />}
+        {screen === 'paywall' && <Paywall {...ctx} />}
+        {screen === 'photo' && <Photo {...ctx} />}
+        {screen === 'saved' && <Saved {...ctx} />}
+        {screen === 'rules' && <Rules {...ctx} />}
+        {screen === 'settings' && <Settings {...ctx} />}
+      </Screen>
+      {toast && <Toast s={s} text={toast} />}
       {webAd && <WebAdOverlay s={s} t={t} onClose={() => setWebAd(false)} />}
     </View>
   );
 }
 
 // ——— Shared bits ———
+// Every button: a soft press-in scale (and an optional haptic tap)
+const ND = Platform.OS !== 'web';
+function Press({ style, onPressIn, onPressOut, onPress, haptic, scaleTo = 0.97, disabled, ...rest }) {
+  const v = useRef(new Animated.Value(1)).current;
+  const [pressed, setPressed] = useState(false);
+  const to = x => Animated.spring(v, { toValue: x, useNativeDriver: ND, speed: 50, bounciness: x === 1 ? 6 : 0 }).start();
+  const st = typeof style === 'function' ? style({ pressed }) : style;
+  return (
+    <Animated.View style={[flatOuter(st), { transform: [{ scale: v }] }]}>
+      <Pressable {...rest} disabled={disabled} style={flatInner(st)}
+        onPress={onPress ? e => { if (haptic) feel.tap(); onPress(e); } : undefined}
+        onPressIn={e => { setPressed(true); if (!disabled) to(scaleTo); onPressIn && onPressIn(e); }}
+        onPressOut={e => { setPressed(false); to(1); onPressOut && onPressOut(e); }} />
+    </Animated.View>
+  );
+}
+// layout props go on the animated wrapper, everything else on the button itself
+const OUTER = ['position', 'top', 'bottom', 'left', 'right', 'start', 'end', 'flex', 'flexGrow', 'flexShrink', 'flexBasis', 'alignSelf', 'margin', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight', 'marginHorizontal', 'marginVertical', 'marginStart', 'marginEnd', 'zIndex', 'width', 'minWidth', 'maxWidth'];
+const flatOuter = st => { const f = StyleSheet.flatten(st) || {}; const o = {}; for (const k of OUTER) if (f[k] !== undefined) o[k] = f[k]; return o; };
+const flatInner = st => {
+  const f = { ...(StyleSheet.flatten(st) || {}) };
+  for (const k of OUTER) delete f[k];
+  if (f.flex !== undefined || f.width !== undefined) f.flexGrow = 1;
+  return f;
+};
+// Screens slide up and fade in
+function Screen({ children, bg }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => { Animated.timing(v, { toValue: 1, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: ND }).start(); }, [v]);
+  return <Animated.View style={{ flex: 1, backgroundColor: bg, opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] }}>{children}</Animated.View>;
+}
+// Things that appear one after another (verdict cards)
+function Rise({ delay = 0, children, style }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => { Animated.timing(v, { toValue: 1, duration: 320, delay, easing: Easing.out(Easing.cubic), useNativeDriver: ND }).start(); }, [v, delay]);
+  return <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }, { scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1] }) }] }]}>{children}</Animated.View>;
+}
+function Toast({ s, text }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => { v.setValue(0); Animated.spring(v, { toValue: 1, useNativeDriver: ND, speed: 18, bounciness: 8 }).start(); }, [text, v]);
+  return (
+    <Animated.View style={[s.toast, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }] }]} pointerEvents="none" testID="toast">
+      <Text style={s.toastTxt}>{text}</Text>
+    </Animated.View>
+  );
+}
+// Loading placeholder shaped like the result page
+function Loading({ C, s, t, rtl, onBack }) {
+  const insets = useSafeAreaInsets();
+  const v = useRef(new Animated.Value(0.45)).current;
+  useEffect(() => {
+    const a = Animated.loop(Animated.sequence([
+      Animated.timing(v, { toValue: 1, duration: 650, useNativeDriver: ND }), Animated.timing(v, { toValue: 0.45, duration: 650, useNativeDriver: ND })]));
+    a.start(); return () => a.stop();
+  }, [v]);
+  const B = ({ w, h, r = 10, style }) => <View style={[{ width: w, height: h, borderRadius: r, backgroundColor: C.line }, style]} />;
+  return (
+    <View style={{ flex: 1, paddingTop: insets.top + 8, paddingHorizontal: 20 }} testID="loading">
+      <TopBar s={s} t={t} rtl={rtl} onBack={onBack} />
+      <Animated.View style={{ opacity: v }}>
+        <View style={[s.prod, { marginTop: 4 }]}>
+          <B w={76} h={76} r={18} />
+          <View style={{ flex: 1, gap: 10 }}><B w="80%" h={20} /><B w="50%" h={14} /></View>
+        </View>
+        {[0, 1].map(i => <View key={i} style={[s.verdict, { borderColor: C.line, backgroundColor: C.card, height: 132 }]}><B w={46} h={46} r={23} /><B w="60%" h={18} style={{ marginTop: 14 }} /></View>)}
+      </Animated.View>
+      <Text style={[s.sub, { textAlign: 'center', marginTop: 6 }]} accessibilityLiveRegion="polite">{t.loading}</Text>
+    </View>
+  );
+}
+
 function TopBar({ s, t, rtl, onBack, right }) {
   return (
     <View style={s.topBar}>
-      <Pressable onPress={onBack} style={s.backBtn} accessibilityRole="button" accessibilityLabel={t.back} testID="back" hitSlop={8}>
+      <Press onPress={onBack} style={s.backBtn} accessibilityRole="button" accessibilityLabel={t.back} testID="back" hitSlop={8}>
         <Text style={s.backTxt}>{rtl ? '›' : '‹'} {t.back}</Text>
-      </Pressable>
+      </Press>
       {right}
     </View>
   );
@@ -318,7 +394,7 @@ function BannerSlot({ s, t, premium }) {
   return (
     <View style={{ marginTop: 18 }}>
       <AdBanner />
-      {CONFIG.supportEmail ? <Pressable onPress={report} accessibilityRole="button" style={{ alignSelf: 'center', padding: 8 }} testID="report-ad"><Text style={s.smallLink}>{t.reportAd}</Text></Pressable> : null}
+      {CONFIG.supportEmail ? <Press onPress={report} accessibilityRole="button" style={{ alignSelf: 'center', padding: 8 }} testID="report-ad"><Text style={s.smallLink}>{t.reportAd}</Text></Press> : null}
     </View>
   );
 }
@@ -326,21 +402,21 @@ function WebAdOverlay({ s, t, onClose }) {
   return (
     <View style={s.adOverlay} testID="interstitial">
       <Text style={{ color: '#fff', fontSize: 16, textAlign: 'center' }}>Ad · placeholder{'\n'}(a full-screen ad appears here in the installed app)</Text>
-      <Pressable onPress={onClose} style={s.adClose} accessibilityRole="button" accessibilityLabel={t.close} testID="interstitial-close"><Text style={{ color: '#fff', fontSize: 18, fontWeight: '400' }}>✕</Text></Pressable>
+      <Press onPress={onClose} style={s.adClose} accessibilityRole="button" accessibilityLabel={t.close} testID="interstitial-close"><Text style={{ color: '#fff', fontSize: 18, fontWeight: '400' }}>✕</Text></Press>
     </View>
   );
 }
 function HistoryRow({ C, s, t, lang, strict, overrides, avoidList, item, onOpen, onDelete, showTime }) {
   const p = item.product;
-  const r = p ? analyze(p, strict, lang, overrides) : null;
+  const r = useMemo(() => (p ? analyze(p, strict, lang, overrides) : null), [p, strict, lang, overrides]);
   const h = r ? r.halal.status : item.h || 'unknown', k = r ? r.kosher.status : item.k || 'unknown';
   const name = p ? productName(p, lang, t) : item.name || item.code;
-  const hits = p && avoidList && avoidList.length ? checkAvoid(p, ingText(p, lang), avoidList) : [];
+  const hits = useMemo(() => (p && avoidList && avoidList.length ? checkAvoid(p, ingText(p, lang), avoidList) : []), [p, lang, avoidList]);
   const avoidHit = hits.some(x => x.level === 'contains') ? 'no' : hits.length ? 'doubt' : null;
   return (
     <View style={s.histRow}>
-      <Pressable style={s.histMain} onPress={onOpen} accessibilityRole="button" testID={'hist-' + item.code}>
-        {p && p.image_front_small_url ? <Image source={{ uri: p.image_front_small_url }} style={s.thumb} resizeMode="contain" /> : <View style={[s.thumb, s.thumbEmpty]}><ScanGlyph size={18} color={C.mute} w={2} /></View>}
+      <Press style={s.histMain} onPress={onOpen} accessibilityRole="button" testID={'hist-' + item.code}>
+        {p && p.image_front_small_url ? <Image source={{ uri: p.image_front_small_url }} style={s.thumb} resizeMode="contain" /> : <View style={[s.thumb, s.thumbEmpty]}><Text style={s.thumbLetter}>{(name || '?').trim().charAt(0).toUpperCase()}</Text></View>}
         <View style={{ flex: 1 }}>
           <Text style={s.histName} numberOfLines={1}>{name}</Text>
           <Text style={s.sub} numberOfLines={1}>{[p && p.brands, showTime ? timeLabel(item.ts) : null].filter(Boolean).join(' · ')}</Text>
@@ -350,8 +426,8 @@ function HistoryRow({ C, s, t, lang, strict, overrides, avoidList, item, onOpen,
             {item.changed ? <View style={[s.dot, { backgroundColor: YELLOW }]}><Text style={[s.dotTxt, { color: '#101418' }]}>{t.changed}</Text></View> : null}
           </View>
         </View>
-      </Pressable>
-      {onDelete && <Pressable onPress={onDelete} style={s.delBtn} accessibilityRole="button" accessibilityLabel={t.delete + ' ' + name} testID={'del-' + item.code} hitSlop={6}><Text style={s.delTxt}>✕</Text></Pressable>}
+      </Press>
+      {onDelete && <Press onPress={onDelete} style={s.delBtn} accessibilityRole="button" accessibilityLabel={t.delete + ' ' + name} testID={'del-' + item.code} hitSlop={6}><Text style={s.delTxt}>✕</Text></Press>}
     </View>
   );
 }
@@ -360,8 +436,8 @@ function Nudge({ s, t, text, onGo, onClose, testID }) {
     <View style={s.nudge} testID={testID}>
       <Text style={s.nudgeTxt}>{text}</Text>
       <View style={[s.row, { marginTop: 10 }]}>
-        <Pressable onPress={onGo} style={s.nudgeBtn} accessibilityRole="button"><Text style={s.nudgeBtnTxt}>{t.getPremium}</Text></Pressable>
-        <Pressable onPress={onClose} style={s.nudgeGhost} accessibilityRole="button"><Text style={s.nudgeGhostTxt}>{t.dismiss}</Text></Pressable>
+        <Press onPress={onGo} style={s.nudgeBtn} accessibilityRole="button"><Text style={s.nudgeBtnTxt}>{t.getPremium}</Text></Press>
+        <Press onPress={onClose} style={s.nudgeGhost} accessibilityRole="button"><Text style={s.nudgeGhostTxt}>{t.dismiss}</Text></Press>
       </View>
     </View>
   );
@@ -379,7 +455,8 @@ function Home(props) {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} keyboardShouldPersistTaps="handled">
-        <View style={[s.hero, { paddingTop: insets.top + 14 }]}>
+        <View style={[s.hero, { paddingTop: insets.top + 14 }]} testID="hero">
+          <View style={s.heroGlowA} pointerEvents="none" /><View style={s.heroGlowB} pointerEvents="none" />
           <View style={s.heroTop}>
             <View style={s.brandRow}>
               <Image source={require('./assets/logo.png')} style={s.logo} />
@@ -387,33 +464,33 @@ function Home(props) {
               {premium ? <Badge s={s} t={t} /> : null}
             </View>
             <View style={s.heroBtns}>
-              <Pressable onPress={() => go('history', 'home')} style={s.pill} accessibilityRole="button" testID="history-btn" accessibilityLabel={t.history}><Text style={s.pillTxt}>{t.history}</Text></Pressable>
-              <Pressable onPress={() => go('settings', 'home')} style={s.iconBtn} accessibilityRole="button" testID="settings-btn" accessibilityLabel={t.settings} hitSlop={4}>
+              <Press onPress={() => go('history', 'home')} style={s.pill} accessibilityRole="button" testID="history-btn" accessibilityLabel={t.history}><Text style={s.pillTxt}>{t.history}</Text></Press>
+              <Press onPress={() => go('settings', 'home')} style={s.iconBtn} accessibilityRole="button" testID="settings-btn" accessibilityLabel={t.settings} hitSlop={4}>
                 <Image source={require('./assets/gear.png')} style={s.iconImg} />
-              </Pressable>
+              </Press>
             </View>
           </View>
           <Text style={s.tagline}>{t.tagline}</Text>
           <Text style={s.taglineSub}>{t.heroSub}</Text>
-          <Pressable style={({ pressed }) => [s.scanBtn, pressed && { opacity: 0.85 }]} onPress={() => go('scan', 'home')} accessibilityRole="button" testID="scan-btn">
+          <Press haptic style={s.scanBtn} onPress={() => go('scan', 'home')} accessibilityRole="button" testID="scan-btn">
             <ScanGlyph />
             <Text style={s.scanTxt}>{t.scan}</Text>
-          </Pressable>
+          </Press>
           <View style={[s.row, { marginTop: 10 }]}>
-            <Pressable style={s.heroAlt} onPress={() => needPremium(() => go('photo', 'home'), 'home')} accessibilityRole="button" testID="photo-btn">
+            <Press style={s.heroAlt} onPress={() => needPremium(() => go('photo', 'home'), 'home')} accessibilityRole="button" testID="photo-btn">
               <Text style={s.heroAltTxt} numberOfLines={2}>{t.photo}</Text>{!premium ? <Badge s={s} t={t} /> : null}
-            </Pressable>
-            <Pressable style={s.heroAlt} onPress={() => needPremium(() => go('saved', 'home'), 'home')} accessibilityRole="button" testID="saved-btn">
+            </Press>
+            <Press style={s.heroAlt} onPress={() => needPremium(() => go('saved', 'home'), 'home')} accessibilityRole="button" testID="saved-btn">
               <Text style={s.heroAltTxt} numberOfLines={2}>{t.saved}</Text>{!premium ? <Badge s={s} t={t} /> : null}
-            </Pressable>
+            </Press>
           </View>
         </View>
 
         <View style={s.body}>
           {changed > 0 && (
-            <Pressable onPress={() => go('saved', 'home')} style={[s.nudge, { backgroundColor: YELLOW }]} accessibilityRole="button" testID="changed-banner">
+            <Press onPress={() => go('saved', 'home')} style={[s.nudge, { backgroundColor: YELLOW }]} accessibilityRole="button" testID="changed-banner">
               <Text style={[s.nudgeTxt, { color: '#101418' }]}>{t.changedBanner(changed)} ›</Text>
-            </Pressable>
+            </Press>
           )}
           {!premium && adNudge && <Nudge s={s} t={t} text={t.removeAds} onGo={() => { setAdNudge(false); go('paywall', 'home'); }} onClose={() => setAdNudge(false)} testID="ad-nudge" />}
           {!premium && !adNudge && scans >= 20 && !nudgeOff && <Nudge s={s} t={t} text={t.nudge20} onGo={() => go('paywall', 'home')} onClose={() => { setNudgeOff(true); store.set('hk-nudge20', true); }} testID="nudge20" />}
@@ -423,41 +500,41 @@ function Home(props) {
             <View style={s.row}>
               <TextInput value={code} onChangeText={setCode} keyboardType="number-pad" placeholder="3017620422003" placeholderTextColor={C.mute}
                 style={[s.input, { flex: 1, minWidth: 0, textAlign: rtl ? 'right' : 'left' }]} onSubmitEditing={() => lookup(code)} returnKeyType="search" testID="code-input" accessibilityLabel={t.code} />
-              <Pressable style={s.btn} onPress={() => lookup(code)} accessibilityRole="button" testID="check-btn" disabled={busy}>
-                {busy ? <ActivityIndicator color={C.ink} /> : <Text style={s.btnTxt}>{t.check}</Text>}
-              </Pressable>
+              <Press haptic style={s.btnDark} onPress={() => lookup(code)} accessibilityRole="button" testID="check-btn" disabled={busy}>
+                {busy ? <ActivityIndicator color={C.bg} /> : <Text style={s.btnDarkTxt}>{t.check}</Text>}
+              </Press>
             </View>
             {msg && <Text style={[s.msg, msg.err && { color: C.no }]} accessibilityLiveRegion="polite" testID="msg">{t[msg.k]}</Text>}
             {msg && msg.photo && (
-              <Pressable onPress={() => needPremium(() => go('photo', 'home'), 'home')} style={[s.btn, { marginTop: 10, flexDirection: 'row', gap: 8 }]} accessibilityRole="button" testID="notfound-photo">
+              <Press onPress={() => needPremium(() => go('photo', 'home'), 'home')} style={[s.btn, { marginTop: 10, flexDirection: 'row', gap: 8 }]} accessibilityRole="button" testID="notfound-photo">
                 <Text style={s.btnTxt}>{t.notFoundPhoto}</Text>{!premium ? <Badge s={s} t={t} /> : null}
-              </Pressable>
+              </Press>
             )}
-            <Pressable onPress={() => setPasteOpen(o => !o)} style={s.disclose} accessibilityRole="button" accessibilityState={{ expanded: pasteOpen }} testID="paste-toggle">
+            <Press onPress={() => setPasteOpen(o => !o)} style={s.disclose} accessibilityRole="button" accessibilityState={{ expanded: pasteOpen }} testID="paste-toggle">
               <Text style={s.discloseTxt}>{t.paste}  {pasteOpen ? '−' : '+'}</Text>
-            </Pressable>
+            </Press>
             {pasteOpen && <>
               <TextInput value={ing} onChangeText={setIng} multiline placeholder={t.pastePh} placeholderTextColor={C.mute} style={[s.input, s.area]} testID="ing-input" />
-              <Pressable style={[s.btn, { marginTop: 8 }]} onPress={() => ing.trim() && show({ code: 'typed', ingredients_text: ing.trim() })} accessibilityRole="button" testID="ing-btn">
+              <Press style={[s.btn, { marginTop: 8 }]} onPress={() => ing.trim() && show({ code: 'typed', ingredients_text: ing.trim() })} accessibilityRole="button" testID="ing-btn">
                 <Text style={s.btnTxt}>{t.checkIng}</Text>
-              </Pressable>
+              </Press>
             </>}
           </View>
 
           {!premium && (
-            <Pressable onPress={() => go('paywall', 'home')} style={[s.premiumCard]} accessibilityRole="button" testID="premium-card">
+            <Press onPress={() => go('paywall', 'home')} style={[s.premiumCard]} accessibilityRole="button" testID="premium-card">
               <View style={{ flex: 1 }}>
                 <Text style={s.premiumCardTitle}>{t.premiumTitle}</Text>
                 <Text style={s.premiumCardSub}>{t.premiumSub}</Text>
               </View>
               <Text style={s.premiumCardGo}>{rtl ? '‹' : '›'}</Text>
-            </Pressable>
+            </Press>
           )}
 
           {history.length > 0 && <>
             <View style={s.sectionRow}>
               <Text style={[s.section, { marginTop: 0, marginBottom: 0 }]}>{t.recent}</Text>
-              <Pressable onPress={() => go('history', 'home')} accessibilityRole="button" testID="see-all" hitSlop={8}><Text style={s.link}>{t.seeAll} ({history.length})</Text></Pressable>
+              <Press onPress={() => go('history', 'home')} accessibilityRole="button" testID="see-all" hitSlop={8}><Text style={s.link}>{t.seeAll} ({history.length})</Text></Press>
             </View>
             <View style={{ gap: 8 }}>
               {history.slice(0, 3).map(x => (
@@ -468,9 +545,9 @@ function Home(props) {
           </>}
 
           <Text style={s.section}>{t.try}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingEnd: 16 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
             {EXAMPLES.map(p => (
-              <Pressable key={p.code} style={s.chip} onPress={() => show(p)} accessibilityRole="button" testID={p.code}><Text style={s.chipTxt}>{p.product_name}</Text></Pressable>
+              <Press key={p.code} style={s.chip} onPress={() => show(p)} accessibilityRole="button" testID={p.code}><Text style={s.chipTxt}>{p.product_name}</Text></Press>
             ))}
           </ScrollView>
 
@@ -513,7 +590,7 @@ function History({ C, s, t, lang, rtl, strict, overrides, avoidList, premium, hi
     <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }} keyboardShouldPersistTaps="handled">
         <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen('home')} right={history.length ? (
-          <Pressable onPress={() => setConfirm(true)} style={s.ghostBtn} accessibilityRole="button" testID="clear-all"><Text style={[s.ghostTxt, { color: C.no }]}>{t.clearAll}</Text></Pressable>) : null} />
+          <Press onPress={() => setConfirm(true)} style={s.ghostBtn} accessibilityRole="button" testID="clear-all"><Text style={[s.ghostTxt, { color: C.no }]}>{t.clearAll}</Text></Press>) : null} />
         <Text style={s.pageTitle} accessibilityRole="header">{t.history}</Text>
         <Text style={[s.sub, { marginBottom: 12 }]}>{t.scans(history.length)}</Text>
         {history.length === 0 ? (
@@ -522,9 +599,9 @@ function History({ C, s, t, lang, rtl, strict, overrides, avoidList, premium, hi
           <TextInput value={q} onChangeText={setQ} placeholder={t.search} placeholderTextColor={C.mute} style={[s.input, { marginBottom: 10 }]} testID="hist-search" accessibilityLabel={t.search} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingEnd: 16 }} style={{ marginBottom: 6, flexGrow: 0 }}>
             {FILTERS.map(f => (
-              <Pressable key={f} onPress={() => setFilter(f)} style={[s.chip, filter === f && s.chipOn]} accessibilityRole="button" accessibilityState={{ selected: filter === f }} testID={'filter-' + f}>
+              <Press key={f} onPress={() => setFilter(f)} style={[s.chip, filter === f && s.chipOn]} accessibilityRole="button" accessibilityState={{ selected: filter === f }} testID={'filter-' + f}>
                 <Text style={[s.chipTxt, filter === f && s.chipTxtOn]}>{t.filters[f]}</Text>
-              </Pressable>
+              </Press>
             ))}
           </ScrollView>
           {!shown.length && <Text style={[s.sub, { marginTop: 18 }]} testID="no-match">{t.histNoMatch}</Text>}
@@ -549,8 +626,8 @@ function History({ C, s, t, lang, rtl, strict, overrides, avoidList, premium, hi
             <Text style={s.h3}>{t.clearAll}</Text>
             <Text style={[s.sub, { marginVertical: 10 }]}>{t.clearConfirm}</Text>
             <View style={[s.row, { justifyContent: 'flex-end' }]}>
-              <Pressable onPress={() => setConfirm(false)} style={s.btn} accessibilityRole="button" testID="confirm-cancel"><Text style={s.btnTxt}>{t.cancel}</Text></Pressable>
-              <Pressable onPress={() => { clearHistory(); setConfirm(false); }} style={[s.btn, { backgroundColor: C.no, borderColor: C.no }]} accessibilityRole="button" testID="confirm-delete"><Text style={[s.btnTxt, { color: '#fff' }]}>{t.delete}</Text></Pressable>
+              <Press onPress={() => setConfirm(false)} style={s.btn} accessibilityRole="button" testID="confirm-cancel"><Text style={s.btnTxt}>{t.cancel}</Text></Press>
+              <Press onPress={() => { clearHistory(); setConfirm(false); }} style={[s.btn, { backgroundColor: C.no, borderColor: C.no }]} accessibilityRole="button" testID="confirm-delete"><Text style={[s.btnTxt, { color: '#fff' }]}>{t.delete}</Text></Press>
             </View>
           </View>
         </View>
@@ -569,11 +646,11 @@ function LanguagePicker({ s, t, lang, rtl, changeLang, setScreen, returnTo }) {
       <Text style={s.pageTitle} accessibilityRole="header">{t.language}</Text>
       <View style={[s.card, { padding: 0, marginTop: 12 }]}>
         {LANGS.map((l, i) => (
-          <Pressable key={l.code} onPress={() => { changeLang(l.code); back(); }} style={[s.langRow, i > 0 && s.langSep]}
+          <Press key={l.code} onPress={() => { changeLang(l.code); back(); }} style={[s.langRow, i > 0 && s.langSep]}
             accessibilityRole="radio" accessibilityState={{ selected: lang === l.code }} testID={'lang-' + l.code}>
             <Text style={[s.langName, { writingDirection: l.rtl ? 'rtl' : 'ltr' }]}>{l.name}</Text>
             {lang === l.code ? <Text style={s.langCheck}>✓</Text> : null}
-          </Pressable>
+          </Press>
         ))}
       </View>
     </ScrollView>
@@ -589,12 +666,20 @@ function Scanner({ t, brand, lookup, setScreen }) {
   const onScan = ({ data }) => {
     if (done.current || !data) return;
     done.current = true;
+    feel.success();
     lookup(data);
   };
+  const line = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const a = Animated.loop(Animated.sequence([
+      Animated.timing(line, { toValue: 1, duration: 1500, easing: Easing.inOut(Easing.quad), useNativeDriver: ND }),
+      Animated.timing(line, { toValue: 0, duration: 1500, easing: Easing.inOut(Easing.quad), useNativeDriver: ND })]));
+    a.start(); return () => a.stop();
+  }, [line]);
   const close = (
-    <Pressable onPress={() => setScreen('home')} style={[sc.round, { top: insets.top + 10, left: 16 }]} accessibilityRole="button" accessibilityLabel={t.close} testID="scan-close">
+    <Press onPress={() => setScreen('home')} style={[sc.round, { top: insets.top + 10, left: 16 }]} accessibilityRole="button" accessibilityLabel={t.close} testID="scan-close">
       <Text style={sc.roundTxt}>✕</Text>
-    </Pressable>
+    </Press>
   );
   if (!perm) return <View style={sc.full} />;
   if (!perm.granted) return (
@@ -602,8 +687,8 @@ function Scanner({ t, brand, lookup, setScreen }) {
       <ScanGlyph size={64} color={YELLOW} w={6} />
       <Text style={sc.ask}>{perm.canAskAgain ? t.camAsk : t.camDenied}</Text>
       {perm.canAskAgain
-        ? <Pressable style={sc.allow} onPress={requestPerm} accessibilityRole="button" testID="cam-allow"><Text style={sc.allowTxt}>{t.camAllow}</Text></Pressable>
-        : <Pressable style={sc.allow} onPress={() => Linking.openSettings().catch(() => {})} accessibilityRole="button"><Text style={sc.allowTxt}>{t.openSettings}</Text></Pressable>}
+        ? <Press style={sc.allow} onPress={requestPerm} accessibilityRole="button" testID="cam-allow"><Text style={sc.allowTxt}>{t.camAllow}</Text></Press>
+        : <Press style={sc.allow} onPress={() => Linking.openSettings().catch(() => {})} accessibilityRole="button"><Text style={sc.allowTxt}>{t.openSettings}</Text></Press>}
       {close}
     </View>
   );
@@ -612,38 +697,56 @@ function Scanner({ t, brand, lookup, setScreen }) {
       <CameraView style={StyleSheet.absoluteFill} facing="back" enableTorch={torch}
         barcodeScannerSettings={{ barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'] }}
         onBarcodeScanned={onScan} />
-      <View style={[StyleSheet.absoluteFill, sc.center]} pointerEvents="none">
-        <ScanGlyph size={270} height={170} color={YELLOW} w={6} />
-        <Text style={sc.aim}>{t.aim}</Text>
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <View style={[sc.dim, { flex: 1 }]} />
+        <View style={{ flexDirection: 'row', height: FRAME_H }}>
+          <View style={[sc.dim, { flex: 1 }]} />
+          <View style={{ width: FRAME_W, height: FRAME_H }}>
+            <ScanGlyph size={FRAME_W} height={FRAME_H} color={YELLOW} w={5} />
+            <Animated.View style={[sc.line, { transform: [{ translateY: line.interpolate({ inputRange: [0, 1], outputRange: [14, FRAME_H - 16] }) }] }]} />
+          </View>
+          <View style={[sc.dim, { flex: 1 }]} />
+        </View>
+        <View style={[sc.dim, { flex: 1.15, alignItems: 'center' }]}><Text style={sc.aim}>{t.aim}</Text></View>
       </View>
       {close}
-      <Pressable onPress={() => setTorch(v => !v)} style={[sc.round, sc.torch, { bottom: insets.bottom + 28 }, torch && { backgroundColor: YELLOW }]}
+      <Press onPress={() => setTorch(v => !v)} style={[sc.round, sc.torch, { bottom: insets.bottom + 28 }, torch && { backgroundColor: YELLOW }]}
         accessibilityRole="switch" accessibilityState={{ checked: torch }} accessibilityLabel={t.torch} testID="torch">
         <Text style={[sc.torchTxt, torch && { color: '#101418' }]}>{t.torch}</Text>
-      </Pressable>
+      </Press>
     </View>
   );
 }
+const FRAME_W = 280, FRAME_H = 176;
 const sc = StyleSheet.create({
+  dim: { backgroundColor: 'rgba(0,0,0,.52)' },
+  line: { position: 'absolute', left: 18, right: 18, height: 2, borderRadius: 1, backgroundColor: YELLOW, shadowColor: YELLOW, shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 }, elevation: 4 },
   full: { flex: 1, backgroundColor: '#000' },
   center: { alignItems: 'center', justifyContent: 'center' },
-  aim: { color: '#fff', fontWeight: '700', fontSize: 17, marginTop: 24, textShadowColor: 'rgba(0,0,0,.6)', textShadowRadius: 6, textAlign: 'center', paddingHorizontal: 20 },
+  aim: { color: '#fff', fontWeight: '600', fontSize: 16, marginTop: 26, textShadowColor: 'rgba(0,0,0,.6)', textShadowRadius: 6, textAlign: 'center', paddingHorizontal: 20 },
   round: { position: 'absolute', minWidth: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,.55)', alignItems: 'center', justifyContent: 'center' },
-  roundTxt: { color: '#fff', fontSize: 20, fontWeight: '700' },
+  roundTxt: { color: '#fff', fontSize: 18 },
   torch: { alignSelf: 'center', paddingHorizontal: 22, height: 50, borderRadius: 25 },
-  torchTxt: { color: '#fff', fontWeight: '800', fontSize: 16 },
-  ask: { color: '#fff', fontWeight: '700', fontSize: 18, textAlign: 'center', marginVertical: 22, lineHeight: 26 },
+  torchTxt: { color: '#fff', fontWeight: '600', fontSize: 15 },
+  ask: { color: '#fff', fontWeight: '600', fontSize: 18, textAlign: 'center', marginVertical: 22, lineHeight: 26 },
   allow: { backgroundColor: YELLOW, borderRadius: 14, paddingHorizontal: 22, minHeight: 52, justifyContent: 'center' },
-  allowTxt: { fontWeight: '800', fontSize: 17, color: '#101418' }
+  allowTxt: { fontWeight: '700', fontSize: 16, color: '#101418' }
 });
 
 // ——— Result ———
 function Result(props) {
   const { C, s, t, lang, rtl, strict, overrides, avoidList, premium, product: p, leaveResult, lookup, go, returnTo, saved, list, toggleSaved, addToList, needPremium, flash } = props;
   const insets = useSafeAreaInsets();
-  const r = analyze(p, strict, lang, overrides);
-  const raw = ingText(p, lang);
-  const hits = checkAvoid(p, raw, avoidList);
+  const r = useMemo(() => analyze(p, strict, lang, overrides), [p, strict, lang, overrides]);
+  const raw = useMemo(() => ingText(p, lang), [p, lang]);
+  const hits = useMemo(() => checkAvoid(p, raw, avoidList), [p, raw, avoidList]);
+  // one haptic as the verdict lands: worst of halal / kosher / avoid list
+  useEffect(() => {
+    const all = [r.halal.status, r.kosher.status];
+    if (all.includes('no') || hits.some(x => x.level === 'contains')) feel.error();
+    else if (all.includes('doubt') || hits.length) feel.warn();
+    else if (all.some(x => x === 'ok' || x === 'certified')) feel.success();
+  }, [p.code]); // eslint-disable-line react-hooks/exhaustive-deps
   const words = [...r.halal.reasons, ...r.kosher.reasons].filter(x => x.level > 0).map(x => x.word).concat(hits.map(x => x.word));
   const meta = [p.brands, !isLocal(p) ? p.code : '', /^demo/.test(p.code || '') ? t.sample : ''].filter(Boolean).join(' · ');
   const origin = madeIn(p, t, lang);
@@ -666,10 +769,12 @@ function Result(props) {
   return (
     <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }}>
       <TopBar s={s} t={t} rtl={rtl} onBack={() => leaveResult(back)} right={
-        <Pressable onPress={() => leaveResult('scan')} style={s.againBtn} accessibilityRole="button" testID="scan-again"><ScanGlyph size={16} w={2.5} /><Text style={s.againTxt}>{t.scanAgain}</Text></Pressable>} />
+        <Press onPress={() => leaveResult('scan')} style={s.againBtn} accessibilityRole="button" testID="scan-again"><ScanGlyph size={16} w={2.5} /><Text style={s.againTxt}>{t.scanAgain}</Text></Press>} />
 
       <View style={s.prod}>
-        {p.image_front_small_url ? <Image source={{ uri: p.image_front_small_url }} style={s.prodImg} resizeMode="contain" /> : null}
+        {p.image_front_small_url
+          ? <View style={s.prodTile}><Image source={{ uri: p.image_front_small_url }} style={s.prodImg} resizeMode="contain" /></View>
+          : <View style={[s.prodTile, s.prodTileEmpty]}><Text style={s.prodLetter}>{(name || '?').trim().charAt(0).toUpperCase()}</Text></View>}
         <View style={{ flex: 1 }}>
           <Text style={s.prodName} testID="prod-name">{name}</Text>
           {meta ? <Text style={s.sub}>{meta}</Text> : null}
@@ -680,19 +785,19 @@ function Result(props) {
       {!/^demo/.test(p.code || '') ? (
         <View style={[s.row, { marginBottom: 12 }]}>
           {!isLocal(p) && (
-            <Pressable onPress={() => needPremium(() => { toggleSaved(p); flash(isSaved ? t.delete : t.savedDone); }, 'result')} style={[s.actBtn, isSaved && s.actOn]} accessibilityRole="button" accessibilityState={{ selected: isSaved }} testID="save-btn">
+            <Press onPress={() => needPremium(() => { toggleSaved(p); flash(isSaved ? t.delete : t.savedDone); }, 'result')} style={[s.actBtn, isSaved && s.actOn]} accessibilityRole="button" accessibilityState={{ selected: isSaved }} testID="save-btn">
               <Text style={[s.actTxt, isSaved && s.actTxtOn]}>{isSaved ? '★ ' + t.savedDone : '☆ ' + t.save}</Text>{!premium ? <Badge s={s} t={t} /> : null}
-            </Pressable>
+            </Press>
           )}
-          <Pressable onPress={() => needPremium(() => { if (!inList) { addToList(name, isLocal(p) ? null : p.code); flash(t.inList); } }, 'result')} style={[s.actBtn, inList && s.actOn]} accessibilityRole="button" testID="list-btn">
+          <Press onPress={() => needPremium(() => { if (!inList) { addToList(name, isLocal(p) ? null : p.code); flash(t.inList); } }, 'result')} style={[s.actBtn, inList && s.actOn]} accessibilityRole="button" testID="list-btn">
             <Text style={[s.actTxt, inList && s.actTxtOn]}>{inList ? '✓ ' + t.inList : '+ ' + t.addToList}</Text>{!premium ? <Badge s={s} t={t} /> : null}
-          </Pressable>
+          </Press>
         </View>
       ) : null}
 
-      {avoidList.length > 0 && <AvoidCard C={C} s={s} t={t} lang={lang} raw={raw} hits={hits} />}
-      <Verdict C={C} s={s} t={t} k="h" v={r.halal} raw={raw} />
-      <Verdict C={C} s={s} t={t} k="k" v={r.kosher} raw={raw} kosherType={r.kosherType} premium={premium} onLocked={() => go('paywall', 'result')} />
+      {avoidList.length > 0 && <Rise><AvoidCard C={C} s={s} t={t} lang={lang} raw={raw} hits={hits} /></Rise>}
+      <Rise delay={60}><Verdict C={C} s={s} t={t} k="h" v={r.halal} raw={raw} /></Rise>
+      <Rise delay={140}><Verdict C={C} s={s} t={t} k="k" v={r.kosher} raw={raw} kosherType={r.kosherType} premium={premium} onLocked={() => go('paywall', 'result')} /></Rise>
 
       <View style={[s.card, { marginTop: 12 }]}>
         <Text style={s.h3}>{t.ingr}</Text>
@@ -702,21 +807,21 @@ function Result(props) {
       </View>
 
       {needAlt ? <View style={{ marginTop: 12 }}>
-        {alts === null && <Pressable style={s.btn} onPress={loadAlts} accessibilityRole="button" testID="alt-btn"><Text style={s.btnTxt}>{t.alt}</Text></Pressable>}
+        {alts === null && <Press style={s.btn} onPress={loadAlts} accessibilityRole="button" testID="alt-btn"><Text style={s.btnTxt}>{t.alt}</Text></Press>}
         {alts === 'loading' && <ActivityIndicator color={C.ink} />}
         {altErr && <Text style={[s.msg, { color: C.no }]}>{t.netErr}</Text>}
         {Array.isArray(alts) && <>
           <Text style={s.section}>{t.altTitle} · {altLabel === 'en:halal' ? t.halal : t.kosher}</Text>
           {alts.length ? <View style={{ gap: 8 }}>{alts.slice(0, premium ? 6 : 1).map(x => (
-            <Pressable key={x.code} style={s.altRow} onPress={() => lookup(x.code)} accessibilityRole="button" testID={'alt-' + x.code}>
+            <Press key={x.code} style={s.altRow} onPress={() => lookup(x.code)} accessibilityRole="button" testID={'alt-' + x.code}>
               <Text style={s.histName} numberOfLines={1}>{x.product_name}{x.brands ? ` · ${x.brands}` : ''}</Text>
               <Text style={[s.btnTxt, { color: C.mute }]}>{rtl ? '‹' : '›'}</Text>
-            </Pressable>
+            </Press>
           ))}
             {!premium && alts.length > 1 && (
-              <Pressable onPress={() => go('paywall', 'result')} style={[s.altRow, { justifyContent: 'center', gap: 8 }]} accessibilityRole="button" testID="alts-more">
+              <Press onPress={() => go('paywall', 'result')} style={[s.altRow, { justifyContent: 'center', gap: 8 }]} accessibilityRole="button" testID="alts-more">
                 <Text style={[s.btnTxt]}>+{alts.length - 1}</Text><Badge s={s} t={t} />
-              </Pressable>
+              </Press>
             )}
           </View> : <Text style={s.sub}>{t.altNone}</Text>}
         </>}
@@ -734,7 +839,10 @@ function AvoidCard({ C, s, t, lang, raw, hits }) {
   const st = bad ? 'no' : 'doubt';
   return (
     <View style={[s.verdict, { borderColor: C[st], backgroundColor: C[st + 'b'] }]} testID="avoid-card">
-      <Text style={s.vLabel}>{t.avoidTitle}</Text>
+      <View style={s.vHead}>
+        <View style={[s.vIcon, { backgroundColor: C[st] }]}><Text style={s.vIconTxt}>!</Text></View>
+        <View style={{ flex: 1 }}><Text style={s.vLabel}>{t.avoidTitle}</Text><Text style={[s.vStatus, { color: C[st], fontSize: 19, lineHeight: 26 }]}>{bad ? t.contains : t.mayContain}</Text></View>
+      </View>
       {hits.map((x, i) => (
         <View key={i} style={[s.reason, i === 0 && { borderTopWidth: 0 }]}>
           <View style={[s.badge, { backgroundColor: x.level === 'contains' ? C.no : C.doubt }]}><Text style={s.badgeTxt}>{x.level === 'contains' ? '✕' : '?'}</Text></View>
@@ -754,12 +862,17 @@ function Verdict({ C, s, t, k, v, raw, kosherType, premium, onLocked }) {
   const hint = v.status === 'certified' ? t.hintCert : v.status === 'unknown' ? t.hintUnknown : !flagged.length ? t.hintOk[k] : null;
   return (
     <View style={[s.verdict, { borderColor: color, backgroundColor: bg }]} testID={'verdict-' + k}>
-      <Text style={s.vLabel}>{label}</Text>
-      <Text style={[s.vStatus, { color }]}>{st}</Text>
+      <View style={s.vHead}>
+        <View style={[s.vIcon, { backgroundColor: color }]}><Text style={s.vIconTxt}>{MARK[v.status] || '–'}</Text></View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.vLabel}>{label}</Text>
+          <Text style={[s.vStatus, { color }]}>{st}</Text>
+        </View>
+      </View>
       {hint && <Text style={s.sub}>{hint}</Text>}
       {k === 'k' && kosherType && kosherType !== 'unknown' ? (premium
         ? <Text style={s.kType} testID="kosher-type">{t.kType}: <Text style={s.strong}>{t.kTypes[kosherType]}</Text></Text>
-        : <Pressable onPress={onLocked} style={s.kLocked} accessibilityRole="button" testID="kosher-type-locked"><Text style={s.kLockedTxt}>🔒 {t.kLocked}</Text></Pressable>) : null}
+        : <Press onPress={onLocked} style={s.kLocked} accessibilityRole="button" testID="kosher-type-locked"><Text style={s.kLockedTxt}>🔒 {t.kLocked}</Text></Press>) : null}
       {v.status !== 'unknown' && v.reasons.map((x, i) => (
         <View key={i} style={s.reason}>
           <View style={[s.badge, { backgroundColor: x.level === 2 ? C.no : x.level === 1 ? C.doubt : C.ok }]}>
@@ -800,12 +913,13 @@ function Paywall({ C, s, t, brand, premium, setPremium, changePremiumTest, setSc
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 28 }}>
       <View style={[s.payHero, { paddingTop: insets.top + 10 }]}>
-        <Pressable onPress={back} style={s.payClose} accessibilityRole="button" accessibilityLabel={t.close} testID="paywall-close"><Text style={{ color: '#fff', fontSize: 20, fontWeight: '400' }}>✕</Text></Pressable>
+        <Press onPress={back} style={s.payClose} accessibilityRole="button" accessibilityLabel={t.close} testID="paywall-close"><Text style={{ color: '#fff', fontSize: 20, fontWeight: '400' }}>✕</Text></Press>
         <Text style={s.payTitle} accessibilityRole="header">{t.premiumTitle}</Text>
         <Text style={s.paySub}>{premium ? t.premiumActive : t.premiumSub}</Text>
       </View>
       <View style={s.body}>
         {info && info.test && <Text style={s.testMode} testID="test-mode">{t.testMode}</Text>}
+        {info && info.unavailable && !premium && <Text style={s.testMode} testID="soon">{t.soon}</Text>}
         {info && info.promo ? <View style={[s.nudge, { backgroundColor: YELLOW }]}><Text style={[s.nudgeTxt, { color: '#101418' }]}>{info.promo}</Text></View> : null}
         <View style={[s.card, { gap: 10 }]}>
           {Object.keys(t.benefits).map(k => <Text key={k} style={s.benefit}><Text style={{ color: C.ok }}>✓  </Text>{t.benefits[k]}</Text>)}
@@ -814,20 +928,20 @@ function Paywall({ C, s, t, brand, premium, setPremium, changePremiumTest, setSc
           {!info && <ActivityIndicator color={C.ink} style={{ marginTop: 20 }} />}
           <View style={{ gap: 10, marginTop: 14 }} accessibilityRole="radiogroup">
             {plans.map(p => (
-              <Pressable key={p.id} onPress={() => setSel(p.id)} style={[s.plan, sel === p.id && { borderColor: brand, borderWidth: 2.5 }]} accessibilityRole="radio" accessibilityState={{ selected: sel === p.id }} testID={'plan-' + p.id}>
+              <Press key={p.id} onPress={() => { feel.select(); setSel(p.id); }} style={[s.plan, sel === p.id && { borderColor: brand, borderWidth: 2.5 }]} accessibilityRole="radio" accessibilityState={{ selected: sel === p.id }} testID={'plan-' + p.id}>
                 <View style={[s.radio, sel === p.id && { borderColor: brand }]}>{sel === p.id ? <View style={[s.radioDot, { backgroundColor: brand }]} /> : null}</View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.planName}>{t.plans[p.id]}{p.trial ? <Text style={s.planTrial}>  {t.trial(CONFIG.trialDays)}</Text> : null}</Text>
                   <Text style={s.sub}>{sub(p)}</Text>
                 </View>
                 <Text style={s.planPrice}>{p.price}</Text>
-              </Pressable>
+              </Press>
             ))}
           </View>
-          <Pressable onPress={purchase} disabled={working || !plan} style={({ pressed }) => [s.scanBtn, { marginTop: 16 }, pressed && { opacity: 0.85 }]} accessibilityRole="button" testID="buy-btn">
+          {!(info && info.unavailable) && <Press haptic onPress={purchase} disabled={working || !plan} style={[s.scanBtn, { marginTop: 16 }]} accessibilityRole="button" testID="buy-btn">
             {working ? <ActivityIndicator color="#101418" /> : <Text style={s.scanTxt}>{plan && plan.trial ? t.ctaTrial : t.cta}</Text>}
-          </Pressable>
-          <Pressable onPress={doRestore} style={{ alignSelf: 'center', padding: 12 }} accessibilityRole="button" testID="restore-btn"><Text style={s.link}>{t.restore}</Text></Pressable>
+          </Press>}
+          <Press onPress={doRestore} style={{ alignSelf: 'center', padding: 12 }} accessibilityRole="button" testID="restore-btn"><Text style={s.link}>{t.restore}</Text></Press>
           <Text style={[s.sub, { fontSize: 12, textAlign: 'center' }]}>{t.cancelAnytime}</Text>
         </>}
       </View>
@@ -852,20 +966,20 @@ function Photo({ C, s, t, rtl, show, setScreen }) {
         <Text style={s.pageTitle} accessibilityRole="header">{t.photoTitle}</Text>
         <Text style={[s.sub, { marginTop: 6, marginBottom: 14 }]}>{t.photoHelp}</Text>
         {!OCR_AVAILABLE && <Text style={s.testMode} testID="photo-web">{t.photoWeb}</Text>}
-        <Pressable onPress={() => run('camera')} disabled={state.busy || !OCR_AVAILABLE} style={[s.scanBtn, !OCR_AVAILABLE && { opacity: 0.5 }]} accessibilityRole="button" testID="take-photo">
+        <Press onPress={() => run('camera')} disabled={state.busy || !OCR_AVAILABLE} style={[s.scanBtn, !OCR_AVAILABLE && { opacity: 0.5 }]} accessibilityRole="button" testID="take-photo">
           <ScanGlyph /><Text style={s.scanTxt}>{t.takePhoto}</Text>
-        </Pressable>
-        <Pressable onPress={() => run('library')} disabled={state.busy || !OCR_AVAILABLE} style={[s.btn, { marginTop: 10 }, !OCR_AVAILABLE && { opacity: 0.5 }]} accessibilityRole="button" testID="from-gallery">
+        </Press>
+        <Press onPress={() => run('library')} disabled={state.busy || !OCR_AVAILABLE} style={[s.btn, { marginTop: 10 }, !OCR_AVAILABLE && { opacity: 0.5 }]} accessibilityRole="button" testID="from-gallery">
           <Text style={s.btnTxt}>{t.fromGallery}</Text>
-        </Pressable>
+        </Press>
         {state.busy && <View style={[s.row, { marginTop: 16, alignItems: 'center' }]}><ActivityIndicator color={C.ink} /><Text style={s.msg}>{t.reading}</Text></View>}
         {state.err && <Text style={[s.msg, { color: C.no }]} testID="photo-err">{state.err}</Text>}
         {state.text ? <View style={[s.card, { marginTop: 16 }]}>
           <Text style={s.label}>{t.readCheck}</Text>
           <TextInput value={state.text} onChangeText={v => setState(x => ({ ...x, text: v }))} multiline style={[s.input, s.area, { minHeight: 160 }]} testID="photo-text" />
-          <Pressable style={[s.btn, { marginTop: 10 }]} onPress={() => state.text.trim() && show({ code: 'typed', ingredients_text: state.text.trim() })} accessibilityRole="button" testID="photo-check">
+          <Press style={[s.btn, { marginTop: 10 }]} onPress={() => state.text.trim() && show({ code: 'typed', ingredients_text: state.text.trim() })} accessibilityRole="button" testID="photo-check">
             <Text style={s.btnTxt}>{t.checkIng}</Text>
-          </Pressable>
+          </Press>
         </View> : null}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -886,9 +1000,9 @@ function Saved(props) {
         <Text style={s.pageTitle} accessibilityRole="header">{t.saved}</Text>
         <View style={[s.seg, { marginVertical: 12 }]}>
           {['saved', 'list'].map(k => (
-            <Pressable key={k} onPress={() => setTab(k)} style={[s.segBtn, tab === k && s.segOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} testID={'tab-' + k}>
+            <Press key={k} onPress={() => setTab(k)} style={[s.segBtn, tab === k && s.segOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} testID={'tab-' + k}>
               <Text style={[s.segTxt, tab === k && s.segTxtOn]}>{k === 'saved' ? `${t.savedDone} (${saved.length})` : `${t.list} (${list.filter(x => !x.done).length})`}</Text>
-            </Pressable>
+            </Press>
           ))}
         </View>
         {tab === 'saved' ? (saved.length ? <View style={{ gap: 8 }}>
@@ -897,21 +1011,21 @@ function Saved(props) {
         </View> : <Text style={s.sub} testID="saved-empty">{t.savedEmpty}</Text>) : <>
           <View style={s.row}>
             <TextInput value={item} onChangeText={setItem} placeholder={t.listPh} placeholderTextColor={C.mute} style={[s.input, { flex: 1 }]} onSubmitEditing={add} returnKeyType="done" testID="list-input" />
-            <Pressable onPress={add} style={s.btn} accessibilityRole="button" testID="list-add"><Text style={s.btnTxt}>{t.add}</Text></Pressable>
+            <Press onPress={add} style={s.btn} accessibilityRole="button" testID="list-add"><Text style={s.btnTxt}>{t.add}</Text></Press>
           </View>
           {!list.length && <Text style={[s.sub, { marginTop: 14 }]} testID="list-empty">{t.listEmpty}</Text>}
           <View style={{ gap: 8, marginTop: 12 }}>
             {list.map(x => (
               <View key={x.id} style={s.histRow}>
-                <Pressable onPress={() => setList(cur => persistList(cur.map(y => y.id === x.id ? { ...y, done: !y.done } : y)))} style={[s.histMain, { minHeight: 52 }]} accessibilityRole="checkbox" accessibilityState={{ checked: x.done }} testID={'li-' + x.text}>
+                <Press onPress={() => setList(cur => persistList(cur.map(y => y.id === x.id ? { ...y, done: !y.done } : y)))} style={[s.histMain, { minHeight: 52 }]} accessibilityRole="checkbox" accessibilityState={{ checked: x.done }} testID={'li-' + x.text}>
                   <View style={[s.check, x.done && { backgroundColor: C.ok, borderColor: C.ok }]}>{x.done ? <Text style={{ color: '#fff' }}>✓</Text> : null}</View>
                   <Text style={[s.histName, x.done && { textDecorationLine: 'line-through', color: C.mute }]}>{x.text}</Text>
-                </Pressable>
-                <Pressable onPress={() => setList(cur => persistList(cur.filter(y => y.id !== x.id)))} style={s.delBtn} accessibilityRole="button" accessibilityLabel={t.delete}><Text style={s.delTxt}>✕</Text></Pressable>
+                </Press>
+                <Press onPress={() => setList(cur => persistList(cur.filter(y => y.id !== x.id)))} style={s.delBtn} accessibilityRole="button" accessibilityLabel={t.delete}><Text style={s.delTxt}>✕</Text></Press>
               </View>
             ))}
           </View>
-          {list.some(x => x.done) && <Pressable onPress={() => setList(cur => persistList(cur.filter(y => !y.done)))} style={{ alignSelf: 'flex-start', paddingVertical: 12 }} accessibilityRole="button" testID="clear-checked"><Text style={s.link}>{t.clearChecked}</Text></Pressable>}
+          {list.some(x => x.done) && <Press onPress={() => setList(cur => persistList(cur.filter(y => !y.done)))} style={{ alignSelf: 'flex-start', paddingVertical: 12 }} accessibilityRole="button" testID="clear-checked"><Text style={s.link}>{t.clearChecked}</Text></Press>}
         </>}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -949,23 +1063,23 @@ function Rules({ C, s, t, lang, rtl, brand, rules, changeRules, avoid, changeAvo
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }} keyboardShouldPersistTaps="handled">
           <TopBar s={s} t={t} rtl={rtl} onBack={() => { setPicking(false); setQ(''); }} right={
-            <Pressable onPress={() => { setPicking(false); setQ(''); }} style={s.ghostBtn} accessibilityRole="button" testID="picker-done"><Text style={s.ghostTxt}>{t.done}</Text></Pressable>} />
+            <Press onPress={() => { setPicking(false); setQ(''); }} style={s.ghostBtn} accessibilityRole="button" testID="picker-done"><Text style={s.ghostTxt}>{t.done}</Text></Press>} />
           <Text style={s.pageTitle} accessibilityRole="header">{t.addRule}</Text>
           <TextInput value={q} onChangeText={setQ} placeholder={t.searchIngr} placeholderTextColor={C.mute} autoFocus style={[s.input, { marginTop: 12 }]} testID="rule-search" accessibilityLabel={t.searchIngr} returnKeyType="done" onSubmitEditing={() => exact && addCustom()} />
           {exact && (
-            <Pressable onPress={addCustom} style={[s.pickRow, { marginTop: 12, borderColor: brand }]} accessibilityRole="button" testID="add-custom">
+            <Press onPress={addCustom} style={[s.pickRow, { marginTop: 12, borderColor: brand }]} accessibilityRole="button" testID="add-custom">
               <Text style={[s.pickPlus, { color: brand }]}>+</Text>
               <View style={{ flex: 1 }}><Text style={s.histName}>{t.addCustom(q.trim())}</Text><Text style={s.sub}>{t.customNote}</Text></View>
-            </Pressable>
+            </Press>
           )}
           {groups.map(g => (
             <View key={g.title}>
               <Text style={s.groupLabel}>{g.title}</Text>
               <View style={{ gap: 6 }}>
                 {g.items.map(it => (
-                  <Pressable key={it.key} onPress={() => { it.add(); setQ(''); }} style={s.pickRow} accessibilityRole="button" testID={'pick-' + it.key}>
+                  <Press key={it.key} onPress={() => { it.add(); setQ(''); }} style={s.pickRow} accessibilityRole="button" testID={'pick-' + it.key}>
                     <Text style={[s.pickPlus, { color: brand }]}>+</Text><Text style={[s.histName, { flex: 1 }]}>{it.name}</Text>
-                  </Pressable>
+                  </Press>
                 ))}
               </View>
             </View>
@@ -979,12 +1093,12 @@ function Rules({ C, s, t, lang, rtl, brand, rules, changeRules, avoid, changeAvo
   return (
     <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32, paddingHorizontal: 16 }}>
       <TopBar s={s} t={t} rtl={rtl} onBack={() => setScreen('settings')} right={!nothing ? (
-        <Pressable onPress={() => { changeRules({}); changeAvoid([]); }} style={s.ghostBtn} accessibilityRole="button" testID="rules-reset"><Text style={[s.ghostTxt, { color: C.no }]}>{t.resetRules}</Text></Pressable>) : null} />
+        <Press onPress={() => { changeRules({}); changeAvoid([]); }} style={s.ghostBtn} accessibilityRole="button" testID="rules-reset"><Text style={[s.ghostTxt, { color: C.no }]}>{t.resetRules}</Text></Press>) : null} />
       <Text style={s.pageTitle} accessibilityRole="header">{t.rules}</Text>
       <Text style={[s.sub, { marginTop: 6, marginBottom: 14 }]}>{t.rulesSub}</Text>
-      <Pressable onPress={() => setPicking(true)} style={({ pressed }) => [s.scanBtn, pressed && { opacity: 0.85 }]} accessibilityRole="button" testID="add-rule">
+      <Press onPress={() => setPicking(true)} style={({ pressed }) => [s.scanBtn, pressed && { opacity: 0.85 }]} accessibilityRole="button" testID="add-rule">
         <Text style={[s.scanTxt, { fontSize: 24, lineHeight: 26 }]}>+</Text><Text style={s.scanTxt}>{t.addRule}</Text>
-      </Pressable>
+      </Press>
       {nothing && <Text style={[s.sub, { marginTop: 18, textAlign: 'center' }]} testID="rules-empty">{t.rulesEmpty}</Text>}
 
       {avoid.length > 0 && <>
@@ -999,7 +1113,7 @@ function Rules({ C, s, t, lang, rtl, brand, rules, changeRules, avoid, changeAvo
                   <View style={[s.badge, { backgroundColor: C.no }]}><Text style={s.badgeTxt}>✕</Text></View>
                   <View style={{ flex: 1 }}><Text style={s.histName}>{a.label || itemName(item, lang)}</Text>{a.label ? <Text style={s.sub}>{t.customNote}</Text> : null}</View>
                 </View>
-                <Pressable onPress={() => changeAvoid(avoid.filter(x => x.id !== a.id))} style={s.delBtn} accessibilityRole="button" accessibilityLabel={t.remove} testID={'remove-' + a.id}><Text style={s.delTxt}>✕</Text></Pressable>
+                <Press onPress={() => changeAvoid(avoid.filter(x => x.id !== a.id))} style={s.delBtn} accessibilityRole="button" accessibilityLabel={t.remove} testID={'remove-' + a.id}><Text style={s.delTxt}>✕</Text></Press>
               </View>
             );
           })}
@@ -1013,7 +1127,7 @@ function Rules({ C, s, t, lang, rtl, brand, rules, changeRules, avoid, changeAvo
             <View key={id} style={s.card} testID={'rule-' + id}>
               <View style={[s.row, { alignItems: 'flex-start' }]}>
                 <Text style={[s.h3, { flex: 1, marginBottom: 8 }]}>{t.reasons[id]}</Text>
-                <Pressable onPress={() => removeDebated(id)} style={[s.delBtn, { marginTop: -10 }]} accessibilityRole="button" accessibilityLabel={t.remove} testID={'remove-' + id}><Text style={s.delTxt}>✕</Text></Pressable>
+                <Press onPress={() => removeDebated(id)} style={[s.delBtn, { marginTop: -10 }]} accessibilityRole="button" accessibilityLabel={t.remove} testID={'remove-' + id}><Text style={s.delTxt}>✕</Text></Press>
               </View>
               {['h', 'k'].map(key => {
                 const cur = (rules[id] && rules[id][key]) || 'default';
@@ -1022,10 +1136,10 @@ function Rules({ C, s, t, lang, rtl, brand, rules, changeRules, avoid, changeAvo
                     <Text style={[s.sub, { width: 70 }]}>{key === 'h' ? t.halal : t.kosher}</Text>
                     <View style={[s.seg, { flex: 1 }]}>
                       {CHOICES.map(v => (
-                        <Pressable key={v} onPress={() => set(id, key, v)} style={[s.segBtn, cur === v && { backgroundColor: v === 'no' ? C.no : v === 'ok' ? C.ok : brand }]}
+                        <Press key={v} onPress={() => set(id, key, v)} style={[s.segBtn, cur === v && { backgroundColor: v === 'no' ? C.no : v === 'ok' ? C.ok : brand }]}
                           accessibilityRole="radio" accessibilityState={{ selected: cur === v }} testID={`rule-${id}-${key}-${v}`}>
                           <Text style={[s.segTxt, cur === v && { color: '#fff' }]} numberOfLines={1}>{label(v)}</Text>
-                        </Pressable>
+                        </Press>
                       ))}
                     </View>
                   </View>
@@ -1053,10 +1167,10 @@ function Settings({ C, s, t, rtl, lang, brand, strict, changeStrict, premium, th
 
       <Text style={s.groupLabel}>{t.general}</Text>
       <View style={[s.card, { padding: 0 }]}>
-        <Pressable onPress={() => go('language', 'settings')} style={s.setItem} accessibilityRole="button" testID="lang-btn">
+        <Press onPress={() => go('language', 'settings')} style={s.setItem} accessibilityRole="button" testID="lang-btn">
           <Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.language}</Text>
           <Text style={s.sub}>{current ? current.name : ''}</Text>{chev}
-        </Pressable>
+        </Press>
         <View style={[s.setItem, s.langSep]}>
           <View style={{ flex: 1 }}><Text style={s.h3}>{t.strict}</Text><Text style={s.sub}>{t.strictSub}</Text></View>
           <Switch value={strict} onValueChange={changeStrict} trackColor={{ true: brand, false: C.line }} thumbColor={strict ? YELLOW : '#fff'} testID="strict" accessibilityLabel={t.strict} />
@@ -1065,32 +1179,32 @@ function Settings({ C, s, t, rtl, lang, brand, strict, changeStrict, premium, th
 
       <Text style={s.groupLabel}>{t.premiumTitle}</Text>
       {!premium && (
-        <Pressable onPress={() => go('paywall', 'settings')} style={[s.premiumCard, { marginTop: 0, marginBottom: 10 }]} accessibilityRole="button" testID="settings-get">
+        <Press onPress={() => go('paywall', 'settings')} style={[s.premiumCard, { marginTop: 0, marginBottom: 10 }]} accessibilityRole="button" testID="settings-get">
           <View style={{ flex: 1 }}><Text style={s.premiumCardTitle}>{t.getPremium}</Text><Text style={s.premiumCardSub}>{t.premiumSub}</Text></View>
           <Text style={s.premiumCardGo}>{rtl ? '‹' : '›'}</Text>
-        </Pressable>
+        </Press>
       )}
       <View style={[s.card, { padding: 0 }]}>
         {premium && <View style={s.setItem}><Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.premiumActive}</Text><Badge s={s} t={t} /></View>}
-        <Pressable onPress={() => needPremium(() => go('rules', 'settings'), 'settings')} style={[s.setItem, premium && s.langSep]} accessibilityRole="button" testID="rules-btn">
+        <Press onPress={() => needPremium(() => go('rules', 'settings'), 'settings')} style={[s.setItem, premium && s.langSep]} accessibilityRole="button" testID="rules-btn">
           <View style={{ flex: 1 }}><Text style={s.h3}>{t.rules}</Text><Text style={s.sub} numberOfLines={2}>{t.rulesSub}</Text></View>
           {!premium ? <Badge s={s} t={t} /> : chev}
-        </Pressable>
+        </Press>
         <View style={[s.setItem, s.langSep, { flexDirection: 'column', alignItems: 'stretch' }]}>
           <View style={[s.row, { alignItems: 'center', marginBottom: 12 }]}><Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.theme}</Text>{!premium ? <Badge s={s} t={t} /> : null}</View>
           <View style={[s.row, { flexWrap: 'wrap' }]}>
             {Object.keys(THEME_COLORS).map(k => (
-              <Pressable key={k} onPress={() => needPremium(() => changeTheme(k), 'settings')} style={[s.themeChip, (premium ? theme : 'teal') === k && { borderColor: C.ink }]} accessibilityRole="radio" accessibilityState={{ selected: theme === k }} testID={'theme-' + k}>
+              <Press key={k} onPress={() => needPremium(() => changeTheme(k), 'settings')} style={[s.themeChip, (premium ? theme : 'teal') === k && { borderColor: C.ink }]} accessibilityRole="radio" accessibilityState={{ selected: theme === k }} testID={'theme-' + k}>
                 <View style={[s.swatch, { backgroundColor: THEME_COLORS[k] }]} /><Text style={s.chipTxt}>{t.themeNames[k]}</Text>
-              </Pressable>
+              </Press>
             ))}
           </View>
         </View>
       </View>
 
       <View style={[s.card, { padding: 0, marginTop: 20 }]}>
-        <Pressable onPress={doRestore} disabled={busy} style={s.setItem} accessibilityRole="button" testID="settings-restore"><Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.restore}</Text>{busy ? <ActivityIndicator color={C.mute} /> : chev}</Pressable>
-        {canShowPrivacyOptions() && <Pressable onPress={showPrivacyOptions} style={[s.setItem, s.langSep]} accessibilityRole="button"><Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.privacyAds}</Text>{chev}</Pressable>}
+        <Press onPress={doRestore} disabled={busy} style={s.setItem} accessibilityRole="button" testID="settings-restore"><Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.restore}</Text>{busy ? <ActivityIndicator color={C.mute} /> : chev}</Press>
+        {canShowPrivacyOptions() && <Press onPress={showPrivacyOptions} style={[s.setItem, s.langSep]} accessibilityRole="button"><Text style={[s.h3, { flex: 1, marginBottom: 0 }]}>{t.privacyAds}</Text>{chev}</Press>}
       </View>
 
       {TEST_MODE && (
@@ -1099,7 +1213,7 @@ function Settings({ C, s, t, rtl, lang, brand, strict, changeStrict, premium, th
           <Switch value={premium} onValueChange={changePremiumTest} testID="test-premium" />
         </View>
       )}
-      <Text style={[s.sub, { marginTop: 24, fontSize: 12, textAlign: 'center' }]}>Halko 1.5.1</Text>
+      <Text style={[s.sub, { marginTop: 24, fontSize: 12, textAlign: 'center' }]}>Halko 1.6</Text>
     </ScrollView>
   );
 }
@@ -1113,8 +1227,16 @@ function makeStyles(C, rtl, manrope, brand) {
   const WT = { x: '700', b: '600', m: '400', r: '400' };
   const f = w => (useBrandFont ? { fontFamily: FAM[w] || FAM.m } : { fontWeight: WT[w] || '400' });
   const tx = { textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' };
+  const dark = C.name === 'dark';
+  const lift = (o = 1) => dark ? {} : Platform.select({
+    web: { boxShadow: `0 ${2 * o}px ${10 * o}px rgba(16,40,36,${0.05 * o}), 0 1px 2px rgba(16,40,36,.04)` },
+    ios: { shadowColor: '#102824', shadowOpacity: 0.06 * o, shadowRadius: 10 * o, shadowOffset: { width: 0, height: 3 * o } },
+    default: { elevation: o }
+  });
   return StyleSheet.create({
-    hero: { backgroundColor: brand, paddingHorizontal: 20, paddingBottom: 20, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
+    hero: { backgroundColor: brand, paddingHorizontal: 20, paddingBottom: 22, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, overflow: 'hidden' },
+    heroGlowA: { position: 'absolute', width: 320, height: 320, borderRadius: 160, backgroundColor: 'rgba(255,255,255,.06)', top: -150, right: -110 },
+    heroGlowB: { position: 'absolute', width: 220, height: 220, borderRadius: 110, backgroundColor: 'rgba(255,216,74,.07)', bottom: -120, left: -70 },
     heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     heroBtns: { flexDirection: 'row', gap: 6 },
@@ -1126,19 +1248,21 @@ function makeStyles(C, rtl, manrope, brand) {
     iconImg: { width: 20, height: 20, tintColor: '#fff' },
     tagline: { color: '#fff', fontSize: 26, lineHeight: rtl ? 38 : 32, marginTop: 28, letterSpacing: rtl ? 0 : -0.4, ...f('x'), ...tx },
     taglineSub: { color: 'rgba(255,255,255,.72)', fontSize: 15, lineHeight: 21, marginTop: 6, marginBottom: 22, ...f('r'), ...tx },
-    scanBtn: { backgroundColor: YELLOW, borderRadius: 16, minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 16 },
+    scanBtn: { backgroundColor: YELLOW, borderRadius: 18, minHeight: 62, ...Platform.select({ web: { boxShadow: '0 8px 24px rgba(255,216,74,.28)' }, ios: { shadowColor: YELLOW, shadowOpacity: 0.35, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } }, default: { elevation: 3 } }), flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 16 },
     scanTxt: { fontSize: 17, color: '#101418', ...f('x') },
     heroAlt: { flex: 1, minHeight: 56, borderRadius: 14, backgroundColor: 'rgba(255,255,255,.10)', borderWidth: 1, borderColor: 'rgba(255,255,255,.14)', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 8 },
     heroAltTxt: { color: '#fff', fontSize: 14, textAlign: 'center', ...f('m') },
     pBadge: { backgroundColor: YELLOW, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 },
     pBadgeTxt: { color: '#101418', fontSize: 9, letterSpacing: 0.4, ...f('b') },
     body: { paddingHorizontal: 20, paddingTop: 24 },
-    card: { backgroundColor: C.card, borderRadius: 18, padding: 18, borderWidth: 1, borderColor: C.line },
+    card: { backgroundColor: C.card, borderRadius: 20, padding: 18, borderWidth: 1, borderColor: dark ? C.line : 'rgba(16,40,36,.06)', ...lift() },
     label: { color: C.mute, fontSize: 13, marginBottom: 10, ...f('m'), ...tx },
     row: { flexDirection: 'row', gap: 8 },
-    input: { minHeight: 50, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 12, backgroundColor: C.field, color: C.ink, fontSize: 16, ...f('m'), ...tx },
+    input: { minHeight: 50, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingHorizontal: 12, backgroundColor: C.field, color: C.ink, fontSize: 16, ...f('m'), ...tx },
     area: { minHeight: 100, paddingTop: 12, textAlignVertical: 'top', marginTop: 4 },
-    btn: { minHeight: 50, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
+    btnDark: { minHeight: 50, borderRadius: 14, backgroundColor: C.ink, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center' },
+    btnDarkTxt: { color: C.bg, fontSize: 15, ...f('b') },
+    btn: { minHeight: 50, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
     btnTxt: { color: C.ink, fontSize: 15, ...f('b') },
     msg: { color: C.mute, marginTop: 10, fontSize: 15, ...f('m'), ...tx },
     disclose: { minHeight: 40, justifyContent: 'center', marginTop: 6, marginBottom: -8, alignSelf: 'flex-start' },
@@ -1155,10 +1279,11 @@ function makeStyles(C, rtl, manrope, brand) {
     chipOn: { backgroundColor: brand, borderColor: brand },
     chipTxt: { color: C.ink, fontSize: 14, ...f('m') },
     chipTxtOn: { color: '#fff' },
-    histRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14 },
+    histRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: dark ? C.line : 'rgba(16,40,36,.06)', borderRadius: 18, ...lift() },
     histMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, minHeight: 64 },
-    thumb: { width: 46, height: 46, borderRadius: 10, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
-    thumbEmpty: { backgroundColor: C.field, alignItems: 'center', justifyContent: 'center' },
+    thumb: { width: 48, height: 48, borderRadius: 14, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
+    thumbLetter: { color: brand, fontSize: 18, ...f('x') },
+    thumbEmpty: { backgroundColor: dark ? C.field : brand + '14', borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
     histName: { color: C.ink, fontSize: 15, flex: 1, ...f('b'), ...tx },
     dots: { flexDirection: 'row', gap: 6, marginTop: 4, flexWrap: 'wrap' },
     dot: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
@@ -1178,23 +1303,29 @@ function makeStyles(C, rtl, manrope, brand) {
     langSep: { borderTopWidth: 1, borderTopColor: C.line },
     langName: { color: C.ink, fontSize: 16, ...f('m') },
     langCheck: { color: C.ok, fontSize: 18 },
-    altRow: { backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, minHeight: 54, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+    altRow: { backgroundColor: C.card, borderWidth: 1, borderColor: dark ? C.line : 'rgba(16,40,36,.06)', borderRadius: 16, ...lift(), minHeight: 54, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
     topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, minHeight: 44 },
     backBtn: { minHeight: 44, justifyContent: 'center', paddingEnd: 12 },
     backTxt: { color: C.ink, fontSize: 16, ...f('m') },
     againBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: YELLOW, borderRadius: 12, minHeight: 40, paddingHorizontal: 14 },
     againTxt: { color: '#101418', fontSize: 14, ...f('b') },
-    prod: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 12 },
-    prodImg: { width: 72, height: 72, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
+    prod: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 16 },
+    prodTile: { width: 80, height: 80, borderRadius: 20, backgroundColor: '#fff', borderWidth: 1, borderColor: dark ? C.line : 'rgba(16,40,36,.06)', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', ...lift() },
+    prodTileEmpty: { backgroundColor: dark ? C.card : brand + '14' },
+    prodLetter: { color: brand, fontSize: 30, ...f('x') },
+    prodImg: { width: 70, height: 70 },
     prodName: { color: C.ink, fontSize: 22, lineHeight: 28, letterSpacing: rtl ? 0 : -0.3, ...f('x'), ...tx },
     origin: { color: C.ink, fontSize: 14, marginTop: 4, ...f('m'), ...tx },
     actBtn: { flex: 1, minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10 },
     actOn: { backgroundColor: brand, borderColor: brand },
     actTxt: { color: C.ink, fontSize: 14, ...f('m') },
     actTxtOn: { color: '#fff' },
-    verdict: { borderRadius: 18, borderWidth: 2, padding: 16, marginBottom: 12 },
+    verdict: { borderRadius: 22, borderWidth: 1.5, padding: 18, marginBottom: 12 },
+    vHead: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 6 },
+    vIcon: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+    vIconTxt: { color: '#fff', fontSize: 22, lineHeight: 26, ...f('x') },
     vLabel: { color: C.mute, fontSize: 13, ...f('m'), ...tx },
-    vStatus: { fontSize: 24, lineHeight: rtl ? 36 : 30, marginTop: 2, marginBottom: 8, letterSpacing: rtl ? 0 : -0.3, ...f('x'), ...tx },
+    vStatus: { fontSize: 22, lineHeight: rtl ? 34 : 28, marginTop: 1, letterSpacing: rtl ? 0 : -0.3, ...f('x'), ...tx },
     kType: { color: C.ink, fontSize: 15, marginBottom: 6, ...f('m'), ...tx },
     kLocked: { alignSelf: 'flex-start', borderRadius: 10, borderWidth: 1, borderColor: C.line, backgroundColor: C.card, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 6 },
     kLockedTxt: { color: C.ink, fontSize: 13, ...f('m') },
@@ -1211,7 +1342,7 @@ function makeStyles(C, rtl, manrope, brand) {
     nudgeBtnTxt: { color: '#101418', fontSize: 14, ...f('b') },
     nudgeGhost: { minHeight: 40, paddingHorizontal: 10, justifyContent: 'center' },
     nudgeGhostTxt: { color: '#fff', fontSize: 14, ...f('m') },
-    premiumCard: { marginTop: 16, borderRadius: 18, padding: 16, backgroundColor: brand, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    premiumCard: { marginTop: 16, borderRadius: 20, padding: 18, backgroundColor: brand, overflow: 'hidden', ...lift(2), flexDirection: 'row', alignItems: 'center', gap: 12 },
     premiumCardTitle: { color: YELLOW, fontSize: 16, ...f('b'), ...tx },
     premiumCardSub: { color: 'rgba(255,255,255,.8)', fontSize: 14, marginTop: 2, ...f('r'), ...tx },
     premiumCardGo: { color: YELLOW, fontSize: 24 },
@@ -1220,7 +1351,7 @@ function makeStyles(C, rtl, manrope, brand) {
     payTitle: { color: YELLOW, fontSize: 30, lineHeight: rtl ? 42 : 36, letterSpacing: rtl ? 0 : -0.5, ...f('x'), ...tx },
     paySub: { color: 'rgba(255,255,255,.8)', fontSize: 16, marginTop: 6, ...f('r'), ...tx },
     benefit: { color: C.ink, fontSize: 15, lineHeight: 21, ...f('r'), ...tx },
-    plan: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14, minHeight: 66 },
+    plan: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderRadius: 18, borderWidth: 1, borderColor: C.line, ...lift(), padding: 14, minHeight: 66 },
     radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
     radioDot: { width: 11, height: 11, borderRadius: 6 },
     planName: { color: C.ink, fontSize: 16, ...f('b'), ...tx },
@@ -1232,15 +1363,15 @@ function makeStyles(C, rtl, manrope, brand) {
     segOn: { backgroundColor: brand },
     segTxt: { color: C.ink, fontSize: 13, ...f('b') },
     segTxtOn: { color: '#fff' },
-    pickRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, minHeight: 52, paddingHorizontal: 14, paddingVertical: 8 },
+    pickRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderWidth: 1, borderColor: dark ? C.line : 'rgba(16,40,36,.06)', borderRadius: 16, ...lift(), minHeight: 52, paddingHorizontal: 14, paddingVertical: 8 },
     pickPlus: { fontSize: 24, fontWeight: '800', width: 22, textAlign: 'center' },
     avoidOk: { fontSize: 14, marginBottom: 10, ...f('b'), ...tx },
     ruleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
     setRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     themeChip: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 2, borderColor: C.line, borderRadius: 12, paddingHorizontal: 10, minHeight: 42 },
     swatch: { width: 22, height: 22, borderRadius: 11 },
-    toast: { position: 'absolute', bottom: 40, alignSelf: 'center', backgroundColor: '#101418', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12, maxWidth: '90%' },
-    toastTxt: { color: '#fff', fontSize: 15, textAlign: 'center', ...f('b') },
+    toast: { position: 'absolute', bottom: 44, alignSelf: 'center', backgroundColor: 'rgba(16,20,24,.94)', borderRadius: 999, paddingHorizontal: 22, paddingVertical: 13, maxWidth: '90%', ...Platform.select({ web: { boxShadow: '0 10px 30px rgba(0,0,0,.25)' }, default: { elevation: 6, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, shadowOffset: { width: 0, height: 8 } } }) },
+    toastTxt: { color: '#fff', fontSize: 14, textAlign: 'center', ...f('m') },
     adOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#20262a', alignItems: 'center', justifyContent: 'center', padding: 30 },
     adClose: { position: 'absolute', top: 40, right: 20, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,.2)', alignItems: 'center', justifyContent: 'center' }
   });

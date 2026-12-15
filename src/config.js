@@ -1,8 +1,13 @@
 // ——— Halko money settings ———
 // Fill these in when your accounts are ready. While a value is empty, the app uses safe defaults:
 //  • AdMob ad units: Google's official TEST ads (never earn money, never get you banned)
-//  • RevenueCat keys: TEST MODE purchases — Premium unlocks on the phone without any payment
+//  • RevenueCat keys: in TEST builds only, Premium can be switched on for free to try it.
+//    In store builds without a key, Premium simply can't be bought yet (never free).
 export const CONFIG = {
+  // Set by CI for the test APKs (EXPO_PUBLIC_TEST_BUILD=1). Store builds leave it unset,
+  // so the free "Test Premium" switch does not exist in anything you publish.
+  testBuild: process.env.EXPO_PUBLIC_TEST_BUILD === '1',
+
   // RevenueCat (https://app.revenuecat.com) → Project → API keys → public SDK keys
   revenueCatKeyAndroid: '',
   revenueCatKeyIos: '',
