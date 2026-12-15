@@ -341,33 +341,35 @@ function Toast({ s, text }) {
 }
 // Opening animation: picks up exactly where the native splash (yellow corners on teal) leaves off,
 // pops the check mark in, shows the name, then the logo zooms toward you and reveals the app.
+const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);      // gentle settle, no bounce
+const EASE_IN_OUT = Easing.bezier(0.65, 0, 0.35, 1);
 function Intro({ s, onDone }) {
   const pop = useRef(new Animated.Value(0)).current;    // check mark + logo appear
   const word = useRef(new Animated.Value(0)).current;   // "halko" below
   const zoom = useRef(new Animated.Value(0)).current;   // zoom-through + fade out
   useEffect(() => {
     const seq = Animated.sequence([
-      Animated.delay(120),
+      Animated.delay(150),
       Animated.parallel([
-        Animated.spring(pop, { toValue: 1, useNativeDriver: ND, speed: 14, bounciness: 12 }),
-        Animated.timing(word, { toValue: 1, duration: 420, delay: 160, easing: Easing.out(Easing.cubic), useNativeDriver: ND })
+        Animated.timing(pop, { toValue: 1, duration: 560, easing: EASE_OUT, useNativeDriver: ND }),
+        Animated.timing(word, { toValue: 1, duration: 560, delay: 200, easing: EASE_OUT, useNativeDriver: ND })
       ]),
-      Animated.delay(420),
-      Animated.timing(zoom, { toValue: 1, duration: 620, easing: Easing.in(Easing.cubic), useNativeDriver: ND })
+      Animated.delay(380),
+      Animated.timing(zoom, { toValue: 1, duration: 760, easing: EASE_IN_OUT, useNativeDriver: ND })
     ]);
-    const tick = setTimeout(() => feel.tap(), 200);
+    const tick = setTimeout(() => feel.tap(), 320);
     seq.start(() => onDone());
     return () => { clearTimeout(tick); seq.stop(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const logoScale = Animated.multiply(
-    pop.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }),
-    zoom.interpolate({ inputRange: [0, 1], outputRange: [1, 12] }));
+    pop.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }),
+    zoom.interpolate({ inputRange: [0, 1], outputRange: [1, 5] }));
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, s.intro, { opacity: zoom.interpolate({ inputRange: [0, 0.4, 1], outputRange: [1, 1, 0] }) }]} testID="intro" pointerEvents="none">
+    <Animated.View style={[StyleSheet.absoluteFill, s.intro, { opacity: zoom.interpolate({ inputRange: [0, 0.25, 1], outputRange: [1, 1, 0] }) }]} testID="intro" pointerEvents="none">
       {/* same picture and size as the native splash, so the hand-off is invisible */}
-      <Animated.Image source={require('./assets/splash-icon.png')} style={[s.introSplash, { opacity: pop.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' }) }]} />
-      <Animated.Image source={require('./assets/logo.png')} style={[s.introLogo, { opacity: pop.interpolate({ inputRange: [0, 0.4], outputRange: [0, 1], extrapolate: 'clamp' }), transform: [{ scale: logoScale }] }]} />
-      <Animated.Text style={[s.introWord, { opacity: Animated.multiply(word, zoom.interpolate({ inputRange: [0, 0.3], outputRange: [1, 0], extrapolate: 'clamp' })), transform: [{ translateY: word.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}>halko</Animated.Text>
+      <Animated.Image source={require('./assets/splash-icon.png')} style={[s.introSplash, { opacity: pop.interpolate({ inputRange: [0, 0.75], outputRange: [1, 0], extrapolate: 'clamp' }) }]} />
+      <Animated.Image source={require('./assets/logo.png')} style={[s.introLogo, { opacity: pop.interpolate({ inputRange: [0, 0.55], outputRange: [0, 1], extrapolate: 'clamp' }), transform: [{ scale: logoScale }] }]} />
+      <Animated.Text style={[s.introWord, { opacity: Animated.multiply(word, zoom.interpolate({ inputRange: [0, 0.35], outputRange: [1, 0], extrapolate: 'clamp' })), transform: [{ translateY: word.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }]}>halko</Animated.Text>
     </Animated.View>
   );
 }
@@ -1242,7 +1244,7 @@ function Settings({ C, s, t, rtl, lang, brand, strict, changeStrict, premium, th
           <Switch value={premium} onValueChange={changePremiumTest} testID="test-premium" />
         </View>
       )}
-      <Text style={[s.sub, { marginTop: 24, fontSize: 12, textAlign: 'center' }]}>Halko 1.6.1</Text>
+      <Text style={[s.sub, { marginTop: 24, fontSize: 12, textAlign: 'center' }]}>Halko 1.6.2</Text>
     </ScrollView>
   );
 }
