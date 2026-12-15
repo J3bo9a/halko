@@ -8,7 +8,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { getLocales } from 'expo-localization';
 import { useFonts, Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold } from '@expo-google-fonts/manrope';
 import HK from './src/engine';
-import { TXT, LANGS, EXAMPLES, pickLang, isRTL } from './src/i18n';
+import { TXT, LANGS, pickLang, isRTL } from './src/i18n';
 import { getProduct, getAlternatives, countryTag } from './src/api';
 import { CONFIG } from './src/config';
 import { initAds, AdBanner, showInterstitial, registerInterstitialPreview, canShowPrivacyOptions, showPrivacyOptions, initPurchases, getPlans, buy, restore, TEST_MODE } from './src/monetization';
@@ -124,6 +124,7 @@ function Main() {
   const [list, setList] = useState([]);
   const [rules, setRules] = useState({});
   const [avoid, setAvoid] = useState([]);
+  const [intro, setIntro] = useState(true);
   const [theme, setTheme] = useState('teal');
   const [premium, setPremium] = useState(false);
   const [scans, setScans] = useState(0);
@@ -263,6 +264,7 @@ function Main() {
   }, [ready, premium, saved.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!fontsDone || !ready) return null;
+  const introEl = intro ? <Intro s={s} onDone={() => setIntro(false)} /> : null;
   const ctx = { C, s, t, lang, rtl, brand, strict, overrides, avoid, avoidList, changeAvoid, premium, theme, rules, scans, nudgeOff, adNudge, saved, list,
     changeLang, changeStrict, changeTheme, changeRules, changePremiumTest, setPremium, setNudgeOff, setAdNudge, flash,
     history, removeHistory, clearHistory, toggleSaved, setSaved, persistSaved, setList, persistList, addToList,
@@ -284,6 +286,7 @@ function Main() {
         {screen === 'settings' && <Settings {...ctx} />}
       </Screen>
       {toast && <Toast s={s} text={toast} />}
+      {introEl}
       {webAd && <WebAdOverlay s={s} t={t} onClose={() => setWebAd(false)} />}
     </View>
   );
@@ -336,6 +339,39 @@ function Toast({ s, text }) {
     </Animated.View>
   );
 }
+// Opening animation: picks up exactly where the native splash (yellow corners on teal) leaves off,
+// pops the check mark in, shows the name, then the logo zooms toward you and reveals the app.
+function Intro({ s, onDone }) {
+  const pop = useRef(new Animated.Value(0)).current;    // check mark + logo appear
+  const word = useRef(new Animated.Value(0)).current;   // "halko" below
+  const zoom = useRef(new Animated.Value(0)).current;   // zoom-through + fade out
+  useEffect(() => {
+    const seq = Animated.sequence([
+      Animated.delay(120),
+      Animated.parallel([
+        Animated.spring(pop, { toValue: 1, useNativeDriver: ND, speed: 14, bounciness: 12 }),
+        Animated.timing(word, { toValue: 1, duration: 420, delay: 160, easing: Easing.out(Easing.cubic), useNativeDriver: ND })
+      ]),
+      Animated.delay(420),
+      Animated.timing(zoom, { toValue: 1, duration: 620, easing: Easing.in(Easing.cubic), useNativeDriver: ND })
+    ]);
+    const tick = setTimeout(() => feel.tap(), 200);
+    seq.start(() => onDone());
+    return () => { clearTimeout(tick); seq.stop(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const logoScale = Animated.multiply(
+    pop.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }),
+    zoom.interpolate({ inputRange: [0, 1], outputRange: [1, 12] }));
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, s.intro, { opacity: zoom.interpolate({ inputRange: [0, 0.4, 1], outputRange: [1, 1, 0] }) }]} testID="intro" pointerEvents="none">
+      {/* same picture and size as the native splash, so the hand-off is invisible */}
+      <Animated.Image source={require('./assets/splash-icon.png')} style={[s.introSplash, { opacity: pop.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' }) }]} />
+      <Animated.Image source={require('./assets/logo.png')} style={[s.introLogo, { opacity: pop.interpolate({ inputRange: [0, 0.4], outputRange: [0, 1], extrapolate: 'clamp' }), transform: [{ scale: logoScale }] }]} />
+      <Animated.Text style={[s.introWord, { opacity: Animated.multiply(word, zoom.interpolate({ inputRange: [0, 0.3], outputRange: [1, 0], extrapolate: 'clamp' })), transform: [{ translateY: word.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}>halko</Animated.Text>
+    </Animated.View>
+  );
+}
+
 // Loading placeholder shaped like the result page
 function Loading({ C, s, t, rtl, onBack }) {
   const insets = useSafeAreaInsets();
@@ -543,13 +579,6 @@ function Home(props) {
               ))}
             </View>
           </>}
-
-          <Text style={s.section}>{t.try}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
-            {EXAMPLES.map(p => (
-              <Press key={p.code} style={s.chip} onPress={() => show(p)} accessibilityRole="button" testID={p.code}><Text style={s.chipTxt}>{p.product_name}</Text></Press>
-            ))}
-          </ScrollView>
 
           <View style={{ height: 20 }} />
           <BannerSlot s={s} t={t} premium={premium} />
@@ -1213,7 +1242,7 @@ function Settings({ C, s, t, rtl, lang, brand, strict, changeStrict, premium, th
           <Switch value={premium} onValueChange={changePremiumTest} testID="test-premium" />
         </View>
       )}
-      <Text style={[s.sub, { marginTop: 24, fontSize: 12, textAlign: 'center' }]}>Halko 1.6</Text>
+      <Text style={[s.sub, { marginTop: 24, fontSize: 12, textAlign: 'center' }]}>Halko 1.6.1</Text>
     </ScrollView>
   );
 }
@@ -1370,6 +1399,10 @@ function makeStyles(C, rtl, manrope, brand) {
     setRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     themeChip: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 2, borderColor: C.line, borderRadius: 12, paddingHorizontal: 10, minHeight: 42 },
     swatch: { width: 22, height: 22, borderRadius: 11 },
+    intro: { backgroundColor: THEME_COLORS.teal, alignItems: 'center', justifyContent: 'center', zIndex: 50 },
+    introSplash: { position: 'absolute', width: 200, height: 200 },
+    introLogo: { width: 200, height: 200 },
+    introWord: { position: 'absolute', top: '50%', marginTop: 84, color: '#fff', fontSize: 30, letterSpacing: -0.4, ...f('x') },
     toast: { position: 'absolute', bottom: 44, alignSelf: 'center', backgroundColor: 'rgba(16,20,24,.94)', borderRadius: 999, paddingHorizontal: 22, paddingVertical: 13, maxWidth: '90%', ...Platform.select({ web: { boxShadow: '0 10px 30px rgba(0,0,0,.25)' }, default: { elevation: 6, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, shadowOffset: { width: 0, height: 8 } } }) },
     toastTxt: { color: '#fff', fontSize: 14, textAlign: 'center', ...f('m') },
     adOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#20262a', alignItems: 'center', justifyContent: 'center', padding: 30 },
